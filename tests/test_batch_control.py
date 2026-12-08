@@ -230,3 +230,26 @@ def test_cost_aware_controller_moves_one_rung_and_needs_known_costs():
     assert unknown.recommend().reason == "unknown_cost"
     with pytest.raises(ValueError):
         CostAwareBatchController(sizes, initial=4)
+
+
+@pytest.mark.parametrize("warmup,expected_sq", [(2, [101., 8.]), (1, [1., 4.])])
+def test_accumulation_and_probe_use_the_next_centered_denominator(warmup, expected_sq):
+    model = nn.Linear(2, 1, bias=False)
+    w = model.weight
+    opt = torch.optim.SGD([w], lr=.1)
+    # Centered SNRAdamW checkpoint layout. No raw second moment is stored.
+    opt.param_groups[0]["centered_warmup"] = warmup
+    opt.state[w].update(step=1, centered_mean=torch.tensor([[10., 2.]]),
+                        centered_var=torch.tensor([[1., 4.]]))
+    x = torch.tensor([[1., 2.], [2., 2.], [3., 2.], [4., 2.]])
+    probe = probe_batch(model, _loss, x, splits=4, optimizer=opt)
+    accumulator = GradientNoiseAccumulator([w], 4, optimizer=opt, matrix_sensor=False)
+    # The snapshot must survive a change to the optimizer's moments.
+    opt.state[w]["centered_var"].fill_(123.)
+    for chunk in x.chunk(4):
+        (_loss(model, chunk) / 4).backward()
+        accumulator.record()
+    actual = accumulator.finish(4)
+    expected_noise = float((x.var(0) / torch.tensor(expected_sq)).sum())
+    for observed in (probe, actual):
+        assert observed.adamw.noise == pytest.approx(expected_noise)

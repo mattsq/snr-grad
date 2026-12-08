@@ -52,6 +52,13 @@ def _adam_denominator(optimizer: Optional[Optimizer], parameter: Tensor) -> Tens
     for group in optimizer.param_groups:
         if any(p is parameter for p in group["params"]):
             state = optimizer.state.get(parameter, {})
+            if "centered_var" in state:
+                # SNRAdamW's Welford buffer is already bias-normalized. The
+                # frozen map targets the next update, including its warmup boundary.
+                variance = state["centered_var"].detach().float()
+                if int(state["step"]) + 1 <= group["centered_warmup"]:
+                    variance = variance + state["centered_mean"].detach().float().square()
+                return variance.sqrt() + group.get("eps", 1e-8)
             v = state.get("exp_avg_sq")
             if v is None:
                 return torch.ones_like(parameter, dtype=torch.float32)
@@ -173,7 +180,9 @@ def probe_batch(
     identical model parameters. The normal approximation Var(mean_B) = C/B
     presumes independent examples; correlated data or BatchNorm breaks it.
     AdamW uses detached, bias-corrected second moments (or unit weights before
-    initialization). Muon uses 2D matrices only; other tensors are reported as
+    initialization). For SNRAdamW with a centered denominator, the probe freezes
+    its temporal variance. Per-step external overrides and current-gradient
+    responses are outside this frozen geometry. Muon uses 2D matrices only; other tensors are reported as
     a separate L1 fallback diagnostic. No gate values enter these sensors.
 
     This costs extra forward and backward passes on examples that do not train
