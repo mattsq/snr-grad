@@ -1,0 +1,3476 @@
+{
+  "dev_seeds": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "eval_seeds": [
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+  ],
+  "rows": [
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.4743169498443605,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.020396156311035,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.2366487932205201,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.06611280038952827,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.460843305587769,
+      "row_alignment_at_40": 0.9989235997200012
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 3.9903806400299073,
+      "row_alignment_at_40": 0.9989491105079651
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.206695418357849,
+      "row_alignment_at_40": 0.9989914894104004
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.05591081865131855,
+      "row_alignment_at_40": 0.9990950226783752
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.439452323913574,
+      "row_alignment_at_40": 0.9993234872817993
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 3.9537433385849,
+      "row_alignment_at_40": 0.9993176460266113
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.1852420902252196,
+      "row_alignment_at_40": 0.9993013143539429
+    },
+    {
+      "seed": 0,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.05569434821605682,
+      "row_alignment_at_40": 0.9992655515670776
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.286774549484253,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 1.8852392148971557,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.19941719591617585,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.0705579361319542,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.6533034133911135,
+      "row_alignment_at_40": 0.8897867798805237
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.3432699155807497,
+      "row_alignment_at_40": 0.8957175016403198
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.4734810024499893,
+      "row_alignment_at_40": 0.9115362763404846
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.031663402654230594,
+      "row_alignment_at_40": 0.9530259966850281
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.7602875900268553,
+      "row_alignment_at_40": 0.9988617300987244
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.1755186319351196,
+      "row_alignment_at_40": 0.998821496963501
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.3696938955783844,
+      "row_alignment_at_40": 0.9987657070159912
+    },
+    {
+      "seed": 0,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.030775065422058104,
+      "row_alignment_at_40": 0.9988992810249329
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.292846670150757,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.21222313672304152,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.004763634549453855,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.034273960515856745,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.4022016429901125,
+      "row_alignment_at_40": 0.9905638098716736
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.1840135894715786,
+      "row_alignment_at_40": 0.9939313530921936
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.005379563011229038,
+      "row_alignment_at_40": 0.996744692325592
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.02832316726446152,
+      "row_alignment_at_40": 0.9984062314033508
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.3940210223197937,
+      "row_alignment_at_40": 0.9988780617713928
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.0015369905345141888,
+      "row_alignment_at_40": 0.9988684058189392
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.005648030694574118,
+      "row_alignment_at_40": 0.9988380670547485
+    },
+    {
+      "seed": 0,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.031185339465737344,
+      "row_alignment_at_40": 0.998846173286438
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.618161506652832,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.369728269577027,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.6454515218734742,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.17149164378643036,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.603232641220092,
+      "row_alignment_at_40": 0.9984120726585388
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.33614595413208,
+      "row_alignment_at_40": 0.9984880685806274
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.6104739570617677,
+      "row_alignment_at_40": 0.9986226558685303
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.1678351107239723,
+      "row_alignment_at_40": 0.9987545609474182
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.58527813911438,
+      "row_alignment_at_40": 0.9958572387695312
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.302016010284424,
+      "row_alignment_at_40": 0.9958357214927673
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.5824745440483092,
+      "row_alignment_at_40": 0.9957709908485413
+    },
+    {
+      "seed": 1,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.16091611504554748,
+      "row_alignment_at_40": 0.9957427978515625
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.439006490707397,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.1415930724143983,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.3032997387647629,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.04650224380195141,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.738672819137573,
+      "row_alignment_at_40": 0.9129208326339722
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.5809744501113894,
+      "row_alignment_at_40": 0.9184005856513977
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.6388179099559784,
+      "row_alignment_at_40": 0.9324752688407898
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.04985276229679585,
+      "row_alignment_at_40": 0.9655755758285522
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.9416460609436035,
+      "row_alignment_at_40": 0.9973982572555542
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.351209409236908,
+      "row_alignment_at_40": 0.9973357915878296
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.48001599073410034,
+      "row_alignment_at_40": 0.9971457719802856
+    },
+    {
+      "seed": 1,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.042194209694862365,
+      "row_alignment_at_40": 0.9965378046035767
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.295949554443359,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.2173663142323494,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.008952599316835404,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.033111245036125184,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.524765863418579,
+      "row_alignment_at_40": 0.9900648593902588
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.20301251143217086,
+      "row_alignment_at_40": 0.991249144077301
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.009477936737239361,
+      "row_alignment_at_40": 0.9926999807357788
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.030676929987967016,
+      "row_alignment_at_40": 0.9930872321128845
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.31493254274129867,
+      "row_alignment_at_40": 0.9943812489509583
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.00522531577385962,
+      "row_alignment_at_40": 0.9943768382072449
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.009352511949837208,
+      "row_alignment_at_40": 0.9943296313285828
+    },
+    {
+      "seed": 1,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.029653688818216326,
+      "row_alignment_at_40": 0.9941554069519043
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.658751859664917,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.523467931747437,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.9472913908958436,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.30441139757633207,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.6475132465362545,
+      "row_alignment_at_40": 0.9959681034088135
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.499158897399902,
+      "row_alignment_at_40": 0.9960586428642273
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.922147831916809,
+      "row_alignment_at_40": 0.9963318705558777
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.2902063244581223,
+      "row_alignment_at_40": 0.9970960021018982
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.63168417930603,
+      "row_alignment_at_40": 0.9981598854064941
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.468864021301269,
+      "row_alignment_at_40": 0.9981812238693237
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.8933405518531798,
+      "row_alignment_at_40": 0.9982450604438782
+    },
+    {
+      "seed": 2,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.2788750642538071,
+      "row_alignment_at_40": 0.9984680414199829
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.473383140563965,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.2986874771118164,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.4377937090396881,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.0591039515286684,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.583039674758911,
+      "row_alignment_at_40": 0.8003042936325073
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.43624493598938,
+      "row_alignment_at_40": 0.8114380240440369
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.7978621637821197,
+      "row_alignment_at_40": 0.8429430723190308
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.14834535002708435,
+      "row_alignment_at_40": 0.9331154823303223
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.8697650384902955,
+      "row_alignment_at_40": 0.9911406636238098
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.4626101160049438,
+      "row_alignment_at_40": 0.9911333918571472
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.6722978508472442,
+      "row_alignment_at_40": 0.9913947582244873
+    },
+    {
+      "seed": 2,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.1267823526263237,
+      "row_alignment_at_40": 0.9936591982841492
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.2946231174469,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.22073250025510788,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.025435577929019928,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.13958544313907623,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.466167974472046,
+      "row_alignment_at_40": 0.737895667552948
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.19743507325649262,
+      "row_alignment_at_40": 0.9170193076133728
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.025209744311869144,
+      "row_alignment_at_40": 0.9872329235076904
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.1387697634100914,
+      "row_alignment_at_40": 0.9971541166305542
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.176129851937294,
+      "row_alignment_at_40": 0.9972935318946838
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.006041820989921689,
+      "row_alignment_at_40": 0.9972994923591614
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.02641512781381607,
+      "row_alignment_at_40": 0.9973151683807373
+    },
+    {
+      "seed": 2,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.14142774909734726,
+      "row_alignment_at_40": 0.9973304271697998
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.549887161254883,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.239032773971558,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.5221291851997376,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.15294913917779923,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.538017730712891,
+      "row_alignment_at_40": 0.998013436794281
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.212448844909668,
+      "row_alignment_at_40": 0.9980437755584717
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.4933041548728943,
+      "row_alignment_at_40": 0.998116672039032
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.14880889981985093,
+      "row_alignment_at_40": 0.9981690645217896
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.518360252380371,
+      "row_alignment_at_40": 0.9968821406364441
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.176895475387573,
+      "row_alignment_at_40": 0.9969073534011841
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.4669646739959716,
+      "row_alignment_at_40": 0.9969812631607056
+    },
+    {
+      "seed": 3,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.14441169768571854,
+      "row_alignment_at_40": 0.9971871972084045
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.4942341327667235,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.3025161027908325,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.41226508796215056,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.06849663428962231,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.737897930145263,
+      "row_alignment_at_40": 0.8869306445121765
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.6666750431060793,
+      "row_alignment_at_40": 0.8925735354423523
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.8725192773342133,
+      "row_alignment_at_40": 0.9077218174934387
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.1481366214156151,
+      "row_alignment_at_40": 0.9481370449066162
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.9325794410705566,
+      "row_alignment_at_40": 0.9907788038253784
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.490957384109497,
+      "row_alignment_at_40": 0.9907888174057007
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.6868608832359314,
+      "row_alignment_at_40": 0.9908092021942139
+    },
+    {
+      "seed": 3,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.13989125162363053,
+      "row_alignment_at_40": 0.9905685782432556
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.293648777008056,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.2165957136452198,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.01167387280613184,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.04245030641555786,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.396137742996216,
+      "row_alignment_at_40": 0.09539168328046799
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.4112266930937767,
+      "row_alignment_at_40": 0.17214812338352203
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.00972477713599801,
+      "row_alignment_at_40": 0.7946637272834778
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.04672931268811226,
+      "row_alignment_at_40": 0.9913326501846313
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.33064631223678587,
+      "row_alignment_at_40": 0.9959053993225098
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.002178321457467973,
+      "row_alignment_at_40": 0.9958654642105103
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.012720063161104918,
+      "row_alignment_at_40": 0.9957982301712036
+    },
+    {
+      "seed": 3,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.0503339097648859,
+      "row_alignment_at_40": 0.9957014322280884
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.666671953201294,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.472297792434692,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.7561594867706298,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.23791059195995332,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.650506811141968,
+      "row_alignment_at_40": 0.9991149306297302
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.435745353698731,
+      "row_alignment_at_40": 0.999038577079773
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.7155241060256958,
+      "row_alignment_at_40": 0.9987038969993591
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.22435277581214905,
+      "row_alignment_at_40": 0.9974956512451172
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.638077392578125,
+      "row_alignment_at_40": 0.9980048537254333
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.412349157333374,
+      "row_alignment_at_40": 0.9980098605155945
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.6968601298332215,
+      "row_alignment_at_40": 0.9980494976043701
+    },
+    {
+      "seed": 100,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.22145497173070908,
+      "row_alignment_at_40": 0.9981628656387329
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.42512999534607,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.155368163585663,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.33753582298755647,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.04841384172439575,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.638274812698365,
+      "row_alignment_at_40": 0.8434573411941528
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.4645128536224363,
+      "row_alignment_at_40": 0.8508930206298828
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.6775269448757172,
+      "row_alignment_at_40": 0.8715797066688538
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.08116571590304375,
+      "row_alignment_at_40": 0.9317724704742432
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.8580163288116456,
+      "row_alignment_at_40": 0.9944180846214294
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.3638336968421936,
+      "row_alignment_at_40": 0.9943856596946716
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.5549554300308227,
+      "row_alignment_at_40": 0.9943824410438538
+    },
+    {
+      "seed": 100,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.07227431878447532,
+      "row_alignment_at_40": 0.9946734309196472
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.293486757278442,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.2155410622060299,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.01048272728919983,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.03637264300137758,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.16727873802185,
+      "row_alignment_at_40": 0.9851498603820801
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.20677071765065194,
+      "row_alignment_at_40": 0.9890617728233337
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.0074203730095177885,
+      "row_alignment_at_40": 0.9910618662834167
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.024641893357038498,
+      "row_alignment_at_40": 0.9924153089523315
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.32031651377677917,
+      "row_alignment_at_40": 0.9927898049354553
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.001809453160967678,
+      "row_alignment_at_40": 0.9928267598152161
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.007987086651846767,
+      "row_alignment_at_40": 0.9928387403488159
+    },
+    {
+      "seed": 100,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.02760255165398121,
+      "row_alignment_at_40": 0.9929234385490417
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.55721866607666,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.23967755317688,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.537615466117859,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.17934007823467255,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.539182415008545,
+      "row_alignment_at_40": 0.9995325207710266
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.200183987617493,
+      "row_alignment_at_40": 0.99946528673172
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.4989627361297608,
+      "row_alignment_at_40": 0.9992188811302185
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.1642383748292923,
+      "row_alignment_at_40": 0.9980653524398804
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.529929800033569,
+      "row_alignment_at_40": 0.9963539838790894
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.184398813247681,
+      "row_alignment_at_40": 0.9963008165359497
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.4889630889892578,
+      "row_alignment_at_40": 0.9961832165718079
+    },
+    {
+      "seed": 101,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.1612588158249855,
+      "row_alignment_at_40": 0.9960447549819946
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.422182397842407,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.130246856212616,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.30204903066158295,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.05425596542656422,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.705753011703491,
+      "row_alignment_at_40": 0.8978655934333801
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.5486837339401247,
+      "row_alignment_at_40": 0.9048789739608765
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.7369424831867218,
+      "row_alignment_at_40": 0.9228372573852539
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.07939204201102257,
+      "row_alignment_at_40": 0.9642813801765442
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.820438737869263,
+      "row_alignment_at_40": 0.9990341663360596
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.3584010577201844,
+      "row_alignment_at_40": 0.9989746809005737
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.5909115016460419,
+      "row_alignment_at_40": 0.9988402128219604
+    },
+    {
+      "seed": 101,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.06936845213174819,
+      "row_alignment_at_40": 0.998744785785675
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.292868576049805,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.21424462601542474,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.008578149043023587,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.026412245407700537,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.574667587280273,
+      "row_alignment_at_40": 0.7278856039047241
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.1805530719459057,
+      "row_alignment_at_40": 0.9862589240074158
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.005404490111395717,
+      "row_alignment_at_40": 0.9989181160926819
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.022955096103250982,
+      "row_alignment_at_40": 0.9989997148513794
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.3433369728922844,
+      "row_alignment_at_40": 0.9993017911911011
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.0029959551710635425,
+      "row_alignment_at_40": 0.9993119239807129
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.005640502599999308,
+      "row_alignment_at_40": 0.9993456602096558
+    },
+    {
+      "seed": 101,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.023783787973225116,
+      "row_alignment_at_40": 0.9991506934165955
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.71698335647583,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.635248308181763,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 2.035408227443695,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.3509046161174774,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.7046333599090575,
+      "row_alignment_at_40": 0.9977370500564575
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.607828197479248,
+      "row_alignment_at_40": 0.9978072643280029
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 2.0058456754684446,
+      "row_alignment_at_40": 0.9978771805763245
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.3385820806026459,
+      "row_alignment_at_40": 0.9974019527435303
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.686939649581909,
+      "row_alignment_at_40": 0.9945316314697266
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.574134092330933,
+      "row_alignment_at_40": 0.9945093989372253
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.974907419681549,
+      "row_alignment_at_40": 0.9945022463798523
+    },
+    {
+      "seed": 102,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.3252981042861938,
+      "row_alignment_at_40": 0.9946173429489136
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.540480222702026,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.3875877380371096,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.4407769936323166,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.07939553119242192,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.790287752151489,
+      "row_alignment_at_40": 0.8532293438911438
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.6832230281829834,
+      "row_alignment_at_40": 0.861031711101532
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.83110506772995,
+      "row_alignment_at_40": 0.8814929127693176
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.1432096256315708,
+      "row_alignment_at_40": 0.9331181645393372
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 3.0379977416992188,
+      "row_alignment_at_40": 0.997433066368103
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.5580399227142334,
+      "row_alignment_at_40": 0.9974058866500854
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.6824211466312409,
+      "row_alignment_at_40": 0.997304379940033
+    },
+    {
+      "seed": 102,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.13058391079306603,
+      "row_alignment_at_40": 0.9968398809432983
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.294063634872437,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.2177961166203022,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.0079749770835042,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.02376009777188301,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.249030246734619,
+      "row_alignment_at_40": 0.058538731187582016
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.5020565193891525,
+      "row_alignment_at_40": 0.15296344459056854
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.013271642699837684,
+      "row_alignment_at_40": 0.9011452198028564
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.01945321209728718,
+      "row_alignment_at_40": 0.995137631893158
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.21162445068359376,
+      "row_alignment_at_40": 0.9972826838493347
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.003064904045313597,
+      "row_alignment_at_40": 0.9970697164535522
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.0072595278080552815,
+      "row_alignment_at_40": 0.9965342283248901
+    },
+    {
+      "seed": 102,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.01922746803611517,
+      "row_alignment_at_40": 0.9960504770278931
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.498059597015381,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.076787405014038,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.2511457180976868,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.05797437481582165,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.481354532241821,
+      "row_alignment_at_40": 0.9980908036231995
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.04103762626648,
+      "row_alignment_at_40": 0.998078465461731
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.218982183933258,
+      "row_alignment_at_40": 0.9980348348617554
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.05766219630837441,
+      "row_alignment_at_40": 0.9979127645492554
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.467605762481689,
+      "row_alignment_at_40": 0.9964277744293213
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.015649838447571,
+      "row_alignment_at_40": 0.9964148998260498
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.2012387990951539,
+      "row_alignment_at_40": 0.9963791966438293
+    },
+    {
+      "seed": 103,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.054638036265969275,
+      "row_alignment_at_40": 0.9962252378463745
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.3411139869689945,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.0167659163475036,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.23599261581897735,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.022646158933639526,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.696049213409424,
+      "row_alignment_at_40": 0.8769015669822693
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.5261970233917235,
+      "row_alignment_at_40": 0.8886118531227112
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.7323041987419129,
+      "row_alignment_at_40": 0.9182429313659668
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.09566063612699509,
+      "row_alignment_at_40": 0.9769129753112793
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.7668668699264525,
+      "row_alignment_at_40": 0.992735743522644
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.3499799275398254,
+      "row_alignment_at_40": 0.9926707744598389
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.5863305938243866,
+      "row_alignment_at_40": 0.9927902817726135
+    },
+    {
+      "seed": 103,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.08840029314160347,
+      "row_alignment_at_40": 0.9937430024147034
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.293648052215576,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.2178809379041195,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.012245455197989941,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.058349120169878005,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.5269645404815675,
+      "row_alignment_at_40": 0.9978850483894348
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.18902668491005897,
+      "row_alignment_at_40": 0.9979009032249451
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.01547610579058528,
+      "row_alignment_at_40": 0.9978989958763123
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.056564208567142484,
+      "row_alignment_at_40": 0.9979020357131958
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.2007520988583565,
+      "row_alignment_at_40": 0.997870147228241
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.0034390706196427345,
+      "row_alignment_at_40": 0.9978712201118469
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.013034690208733081,
+      "row_alignment_at_40": 0.9978627562522888
+    },
+    {
+      "seed": 103,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.0558665519952774,
+      "row_alignment_at_40": 0.9978460669517517
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.314195585250855,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 3.7727033996582033,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.187291944026947,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.09612476944923401,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.294136238098145,
+      "row_alignment_at_40": 0.9979149103164673
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 3.7308152294158936,
+      "row_alignment_at_40": 0.9979511499404907
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.1498951077461244,
+      "row_alignment_at_40": 0.9980330467224121
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.09054761499166489,
+      "row_alignment_at_40": 0.9981714487075806
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.264997568130493,
+      "row_alignment_at_40": 0.9947728514671326
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 3.681008062362671,
+      "row_alignment_at_40": 0.9947986602783203
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.1188596749305726,
+      "row_alignment_at_40": 0.9949081540107727
+    },
+    {
+      "seed": 104,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.0838642580807209,
+      "row_alignment_at_40": 0.9954732656478882
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.234062204360962,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 1.8248082184791565,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.15365149319171906,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.1064804008603096,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.5702673435211185,
+      "row_alignment_at_40": 0.836493194103241
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.107788395881653,
+      "row_alignment_at_40": 0.8445301651954651
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.22110312223434447,
+      "row_alignment_at_40": 0.8682023882865906
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.05490913785994053,
+      "row_alignment_at_40": 0.9438208937644958
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.6693006801605224,
+      "row_alignment_at_40": 0.9896630644798279
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.9961901676654815,
+      "row_alignment_at_40": 0.9902669787406921
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.17954700887203218,
+      "row_alignment_at_40": 0.9919562339782715
+    },
+    {
+      "seed": 104,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.050190359726548193,
+      "row_alignment_at_40": 0.9956745505332947
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.295559005737305,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.21731471195816993,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.013637982364743948,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.05838670179247856,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.3266623592376705,
+      "row_alignment_at_40": 0.9934231042861938
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.19775298848748207,
+      "row_alignment_at_40": 0.9943991899490356
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.018116919584572316,
+      "row_alignment_at_40": 0.9961380362510681
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.06325058571994305,
+      "row_alignment_at_40": 0.9975538849830627
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.1534613436460495,
+      "row_alignment_at_40": 0.9974647164344788
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.004254264375194907,
+      "row_alignment_at_40": 0.9974867701530457
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.017046236656606196,
+      "row_alignment_at_40": 0.9974992275238037
+    },
+    {
+      "seed": 104,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.06780212372541428,
+      "row_alignment_at_40": 0.9974058866500854
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.515348339080811,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.1629461622238155,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.4835854077339172,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.13053758203983307,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.5011577129364015,
+      "row_alignment_at_40": 0.9988187551498413
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.1319919681549075,
+      "row_alignment_at_40": 0.9989021420478821
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.4509225845336915,
+      "row_alignment_at_40": 0.9990976452827454
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.1227083583176136,
+      "row_alignment_at_40": 0.9993613958358765
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.479510297775269,
+      "row_alignment_at_40": 0.998188853263855
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.0935420370101925,
+      "row_alignment_at_40": 0.998180627822876
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.4239442586898803,
+      "row_alignment_at_40": 0.9981533288955688
+    },
+    {
+      "seed": 105,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.11794446676969528,
+      "row_alignment_at_40": 0.9980819821357727
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.394340324401855,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.0619215822219847,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.2553752267360687,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.022095731049776076,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.638431701660156,
+      "row_alignment_at_40": 0.8618974089622498
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.452847747802734,
+      "row_alignment_at_40": 0.8725916147232056
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.7007384431362152,
+      "row_alignment_at_40": 0.9000433683395386
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.05034142032265663,
+      "row_alignment_at_40": 0.9601189494132996
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.8357777976989746,
+      "row_alignment_at_40": 0.9964900016784668
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.3804446530342103,
+      "row_alignment_at_40": 0.9965055584907532
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.5693655192852021,
+      "row_alignment_at_40": 0.9965214133262634
+    },
+    {
+      "seed": 105,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.04971970662474632,
+      "row_alignment_at_40": 0.9960495233535767
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.292999820709229,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.21342385455965995,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.005780211584642529,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.021085471250116825,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.419101638793945,
+      "row_alignment_at_40": 0.00736887427046895
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.1806315679848194,
+      "row_alignment_at_40": 0.012136632576584816
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.00866322124376893,
+      "row_alignment_at_40": 0.9474595189094543
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.019181100316345692,
+      "row_alignment_at_40": 0.9949179291725159
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.20163124173879624,
+      "row_alignment_at_40": 0.9956623911857605
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.0018059517513029277,
+      "row_alignment_at_40": 0.995601236820221
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.004911715118214488,
+      "row_alignment_at_40": 0.9953655004501343
+    },
+    {
+      "seed": 105,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.019269186444580554,
+      "row_alignment_at_40": 0.9943793416023254
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.592279071807861,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.362212553024292,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.7607610368728637,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.2987887269258499,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.577923822402954,
+      "row_alignment_at_40": 0.998883068561554
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.330886125564575,
+      "row_alignment_at_40": 0.998893678188324
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.7277248811721801,
+      "row_alignment_at_40": 0.9988335371017456
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.28939318656921387,
+      "row_alignment_at_40": 0.998548686504364
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.565914363861084,
+      "row_alignment_at_40": 0.99920254945755
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.308161144256592,
+      "row_alignment_at_40": 0.9992088675498962
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.709158182144165,
+      "row_alignment_at_40": 0.999218761920929
+    },
+    {
+      "seed": 106,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.28100050032138824,
+      "row_alignment_at_40": 0.9991803765296936
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.41048412322998,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.1904531931877136,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.38951982438564303,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.0563064619153738,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.617051849365234,
+      "row_alignment_at_40": 0.8855348229408264
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.371124505996704,
+      "row_alignment_at_40": 0.8929588794708252
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.77282879114151,
+      "row_alignment_at_40": 0.9127729535102844
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.14469825431704522,
+      "row_alignment_at_40": 0.9614593386650085
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.7970613479614257,
+      "row_alignment_at_40": 0.9964345097541809
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.3741061449050904,
+      "row_alignment_at_40": 0.9963200688362122
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.6215376508235931,
+      "row_alignment_at_40": 0.9958823323249817
+    },
+    {
+      "seed": 106,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.10485145777463913,
+      "row_alignment_at_40": 0.9939224123954773
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.294707670211792,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.21783795922994614,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.009736941512674093,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.03782762210816145,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.362721433639527,
+      "row_alignment_at_40": 0.0049566468223929405
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.3603021052479744,
+      "row_alignment_at_40": 0.6734916567802429
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.010256300065666437,
+      "row_alignment_at_40": 0.973146915435791
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.04199135705828667,
+      "row_alignment_at_40": 0.99361252784729
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.274255166053772,
+      "row_alignment_at_40": 0.9983682036399841
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.0032883600145578386,
+      "row_alignment_at_40": 0.99836665391922
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.009782234355807305,
+      "row_alignment_at_40": 0.9983574748039246
+    },
+    {
+      "seed": 106,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.0391501147300005,
+      "row_alignment_at_40": 0.9982031583786011
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 6.664892120361328,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 4.514705381393433,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 1.9175129795074464,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.39277696251869204,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 6.651499757766723,
+      "row_alignment_at_40": 0.9986110925674438
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 4.484625806808472,
+      "row_alignment_at_40": 0.9985111355781555
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 1.8869429445266723,
+      "row_alignment_at_40": 0.9982262253761292
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.3890578907728195,
+      "row_alignment_at_40": 0.9976001977920532
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 6.6441933536529545,
+      "row_alignment_at_40": 0.9992523193359375
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 4.471148052215576,
+      "row_alignment_at_40": 0.999265193939209
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 1.8737653732299804,
+      "row_alignment_at_40": 0.9992976188659668
+    },
+    {
+      "seed": 107,
+      "angle": 0,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.3781719821691513,
+      "row_alignment_at_40": 0.9994201064109802
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 5.563232374191284,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 2.422869076728821,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.4461150574684143,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.04489644445478916,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 5.716537294387817,
+      "row_alignment_at_40": 0.8679267168045044
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 2.6086452293395994,
+      "row_alignment_at_40": 0.8762557506561279
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.867903608083725,
+      "row_alignment_at_40": 0.8986912369728088
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.12698668539524077,
+      "row_alignment_at_40": 0.9555397629737854
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 2.9275018262863157,
+      "row_alignment_at_40": 0.9976642727851868
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 1.4846303248405457,
+      "row_alignment_at_40": 0.9976689219474792
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.6804262185096741,
+      "row_alignment_at_40": 0.9975898265838623
+    },
+    {
+      "seed": 107,
+      "angle": 45,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.09892907068133354,
+      "row_alignment_at_40": 0.9963921904563904
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.003,
+      "loss": 4.294340133666992,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.01,
+      "loss": 0.21657527789473532,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.03,
+      "loss": 0.007215406969189644,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "coordinate",
+      "lr": 0.1,
+      "loss": 0.025242075100541116,
+      "row_alignment_at_40": null
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.003,
+      "loss": 4.311080694198608,
+      "row_alignment_at_40": 0.12806741893291473
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.01,
+      "loss": 0.4571149170398712,
+      "row_alignment_at_40": 0.26366668939590454
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.03,
+      "loss": 0.011214901693165302,
+      "row_alignment_at_40": 0.8317455053329468
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "second_moment",
+      "lr": 0.1,
+      "loss": 0.025026350431144238,
+      "row_alignment_at_40": 0.9906478524208069
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.003,
+      "loss": 0.18228952899575235,
+      "row_alignment_at_40": 0.997684895992279
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.01,
+      "loss": 0.0026061058090999724,
+      "row_alignment_at_40": 0.9978421926498413
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.03,
+      "loss": 0.008362442459911109,
+      "row_alignment_at_40": 0.9980953335762024
+    },
+    {
+      "seed": 107,
+      "angle": 90,
+      "method": "covariance",
+      "lr": 0.1,
+      "loss": 0.02303663022816181,
+      "row_alignment_at_40": 0.998120129108429
+    }
+  ]
+}

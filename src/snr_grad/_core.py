@@ -15,7 +15,8 @@ Supported gates:
     hard: q = 1[m_hat^2 > alpha * s_hat]
     soft: q = relu(m_hat^2 - alpha * s_hat) /
               (relu(m_hat^2 - alpha * s_hat) + lambda_pop * s_hat + gate_eps)
-    snr:  q = m_hat^2 / (m_hat^2 + lambda_pop * s_hat + gate_eps)
+    snr:  q = m_hat^2 / (m_hat^2 + alpha * lambda_pop * s_hat + gate_eps)
+    none: q = 1
 
 The "soft" gate is the paper's Algorithm 1 default. The "snr" gate is the smoother SNR
 shrinker. The "hard" gate is useful for ablations and debugging.
@@ -44,7 +45,7 @@ from snr_grad.adaptive import (
 )
 
 
-GateType = Literal["soft", "snr", "hard"]
+GateType = Literal["soft", "snr", "hard", "none"]
 AlphaSpec = Union[float, int, Literal["online", "fresh", "fresh_batch", "finite", "finite_dataset"]]
 
 
@@ -112,6 +113,8 @@ def compute_gate(
 
     m_hat and s_hat must already be bias-corrected.
     """
+    if gate == "none":
+        return torch.ones_like(m_hat)
     m2 = m_hat.square()
 
     if gate == "hard":
@@ -124,7 +127,7 @@ def compute_gate(
     if gate == "snr":
         return m2 / (m2 + alpha * lambda_pop * s_hat + gate_eps)
 
-    raise ValueError(f"Unknown gate: {gate!r}. Expected 'soft', 'snr', or 'hard'.")
+    raise ValueError(f"Unknown gate: {gate!r}. Expected 'soft', 'snr', 'hard', or 'none'.")
 
 
 def per_sample_variance_term(per_sample_grads: Tensor) -> Tensor:
@@ -286,11 +289,26 @@ def _freeze_load_state_dict(optimizer: Optimizer, state_dict: dict) -> None:
     Optimizer.load_state_dict(optimizer, base_sd)
     optimizer._global_step = global_step
 
-    for group in optimizer.param_groups:
-        for p in group["params"]:
+    for group, saved in zip(optimizer.param_groups, base_sd["param_groups"]):
+        for p, key in zip(group["params"], saved["params"]):
             st = optimizer.state.get(p)
             if st is not None and st.get("frozen", False):
                 p.requires_grad_(False)
+            # PyTorch casts floating buffers to the leaf dtype on load. Restore
+            # the saved fp32 statistics for centered and matrix-basis updates.
+            if (st and p.dtype in (torch.float16, torch.bfloat16)
+                    and ("centered_var" in st or "QL" in st)):
+                for name, value in base_sd["state"][key].items():
+                    if isinstance(value, Tensor) and value.dtype == torch.float32:
+                        st[name] = value.to(device=p.device, copy=True)
+
+
+def _temporal_denominator_sq(state: Mapping, group: Mapping, step: int) -> Tensor:
+    """Bias-normalized internal scaling statistic for centered Adam at this step."""
+    variance = state["centered_var"]
+    if step <= group["centered_warmup"]:
+        return variance + state["centered_mean"].square()
+    return variance
 
 
 class SNRAdamW(Optimizer):
@@ -352,6 +370,8 @@ class SNRAdamW(Optimizer):
         freeze_recheck_interval: int = 1000,
         freeze_beta: float = 0.99,
         adaptive_threshold: AdaptiveThresholdSpec = None,
+        denominator: Literal["adam", "centered"] = "adam",
+        centered_warmup: int = 50,
     ):
         if lr < 0:
             raise ValueError(f"Invalid lr: {lr}")
@@ -369,7 +389,7 @@ class SNRAdamW(Optimizer):
             raise ValueError(f"Invalid weight_decay: {weight_decay}")
         if lambda_pop < 0:
             raise ValueError(f"Invalid lambda_pop: {lambda_pop}")
-        if gate not in {"soft", "snr", "hard"}:
+        if gate not in {"soft", "snr", "hard", "none"}:
             raise ValueError(f"Invalid gate: {gate!r}")
         if grokfast_alpha < 0:
             raise ValueError(f"Invalid grokfast_alpha: {grokfast_alpha}")
@@ -405,12 +425,23 @@ class SNRAdamW(Optimizer):
             freeze_recheck_interval=freeze_recheck_interval,
             freeze_beta=freeze_beta,
             adaptive_threshold=coerce_adaptive_config(adaptive_threshold),
+            denominator=denominator,
+            centered_warmup=centered_warmup,
         )
         super().__init__(params, defaults)
         # Per-group overrides arrive as raw dicts; normalise them to configs.
         for group in self.param_groups:
             group["adaptive_threshold"] = coerce_adaptive_config(group["adaptive_threshold"])
         self.last_stats: Optional[SNRAdamWStats] = None
+
+    def add_param_group(self, param_group: dict) -> None:
+        denominator = param_group.get("denominator", self.defaults["denominator"])
+        warmup = param_group.get("centered_warmup", self.defaults["centered_warmup"])
+        if denominator not in {"adam", "centered"}:
+            raise ValueError(f"Unknown denominator: {denominator!r}")
+        if not isinstance(warmup, int) or warmup < 0:
+            raise ValueError("centered_warmup must be a non-negative integer")
+        super().add_param_group(param_group)
 
     def count_frozen(self) -> tuple[int, int]:
         """Return (parameters_frozen_by_optimizer, total_elements_frozen)."""
@@ -438,6 +469,7 @@ class SNRAdamW(Optimizer):
         batch_size: Optional[int] = None,
         dataset_size: Optional[int] = None,
         grad_variances: Optional[Mapping[Tensor, Tensor]] = None,
+        denominator_variances: Optional[Mapping[Tensor, Tensor]] = None,
     ) -> Optional[float]:
         """
         Perform one optimizer step.
@@ -451,6 +483,10 @@ class SNRAdamW(Optimizer):
                 Optional mapping param -> exact variance term on the same scale as s_hat.
                 When supplied for a parameter, this replaces the streaming EMA s_hat for
                 that parameter in the gate. The internal EMA is still updated for continuity.
+            denominator_variances:
+                Optional parameter -> variance of the minibatch mean, used only by a
+                centered denominator after warmup. Omitted parameters use their temporal
+                variance. Internal moments keep updating during overrides.
 
         Returns:
             The closure loss, if a closure was provided.
@@ -459,6 +495,21 @@ class SNRAdamW(Optimizer):
         if closure is not None:
             with torch.enable_grad():
                 loss = closure()
+
+        # Check probe inputs before any group's parameters or moments change.
+        validity = {}
+        for name, variances in (("grad_variances", grad_variances),
+                                ("denominator_variances", denominator_variances)):
+            if variances is None:
+                continue
+            for p, variance in variances.items():
+                if variance.shape != p.shape:
+                    raise ValueError(f"{name} shape {tuple(variance.shape)} does not match {tuple(p.shape)}")
+                if name == "denominator_variances":
+                    valid = (torch.isfinite(variance) & (variance >= 0)).all()
+                    validity.setdefault(variance.device, []).append(valid)
+        if any(not torch.stack(checks).all() for checks in validity.values()):
+            raise ValueError("denominator_variances must be finite and non-negative")
 
         gate_sums = []
         gate_mins = []
@@ -475,6 +526,7 @@ class SNRAdamW(Optimizer):
             eps = group["eps"]
             gate_eps = group["gate_eps"]
             wd = group["weight_decay"]
+            centered = group.get("denominator", "adam") == "centered"
             gate_type: GateType = group["gate"]
             lambda_pop = group["lambda_pop"]
             alpha_value = resolve_alpha(
@@ -508,22 +560,27 @@ class SNRAdamW(Optimizer):
                 if maximize:
                     grad = -grad
 
+                if centered and grad.dtype in (torch.float16, torch.bfloat16):
+                    grad = grad.float()
                 state: MutableMapping[str, Any] = self.state[p]
                 if "step" not in state:
                     state["step"] = 0
-                    state["exp_avg"] = torch.zeros_like(p, memory_format=torch.preserve_format)
-                    state["exp_avg_sq"] = torch.zeros_like(p, memory_format=torch.preserve_format)
-                    state["exp_grad_var"] = torch.zeros_like(p, memory_format=torch.preserve_format)
+                    state["exp_avg"] = torch.zeros_like(p, dtype=grad.dtype)
+                    state["exp_grad_var"] = torch.zeros_like(p, dtype=grad.dtype)
+                    if centered:
+                        state["centered_mean"] = torch.zeros_like(p, dtype=grad.dtype)
+                        state["centered_var"] = torch.zeros_like(p, dtype=grad.dtype)
+                    else:
+                        state["exp_avg_sq"] = torch.zeros_like(p, dtype=grad.dtype)
 
                 if grokfast_alpha > 0.0 and grokfast_lamb > 0.0:
                     if "g_slow" not in state:
-                        state["g_slow"] = torch.zeros_like(p, memory_format=torch.preserve_format)
+                        state["g_slow"] = torch.zeros_like(p, dtype=grad.dtype)
                     g_slow = state["g_slow"]
                     g_slow.mul_(grokfast_alpha).add_(grad, alpha=1.0 - grokfast_alpha)
                     grad = grad + grokfast_lamb * g_slow
 
                 exp_avg: Tensor = state["exp_avg"]
-                exp_avg_sq: Tensor = state["exp_avg_sq"]
                 exp_grad_var: Tensor = state["exp_grad_var"]
 
                 state["step"] += 1
@@ -534,24 +591,33 @@ class SNRAdamW(Optimizer):
                 exp_grad_var.mul_(rho).addcmul_(grad_minus_m_prev, grad_minus_m_prev, value=1.0 - rho)
 
                 exp_avg.mul_(beta1).add_(grad, alpha=1.0 - beta1)
-                exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1.0 - beta2)
 
                 bias_correction1 = 1.0 - beta1 ** step_num
                 bias_correction2 = 1.0 - beta2 ** step_num
                 bias_correction_s = 1.0 - rho ** step_num
 
                 m_hat = exp_avg / bias_correction1
-                v_hat = exp_avg_sq / bias_correction2
+                if centered:
+                    # Weighted Welford on the beta2 window. With matched betas the
+                    # result equals v_hat - m_hat**2 without catastrophic cancellation.
+                    weight = (1.0 - beta2) / bias_correction2
+                    mean = state["centered_mean"]
+                    variance = state["centered_var"]
+                    residual = grad - mean
+                    mean.lerp_(grad, weight)
+                    variance.mul_(1.0 - weight).addcmul_(residual, residual, value=weight * (1.0 - weight))
+                    denom_sq = _temporal_denominator_sq(state, group, step_num)
+                    if (step_num > group["centered_warmup"] and denominator_variances is not None
+                            and p in denominator_variances):
+                        denom_sq = denominator_variances[p].to(variance)
+                else:
+                    exp_avg_sq = state["exp_avg_sq"]
+                    exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1.0 - beta2)
+                    denom_sq = exp_avg_sq / bias_correction2
                 s_hat = exp_grad_var / bias_correction_s
 
                 if grad_variances is not None and p in grad_variances:
-                    exact_s = grad_variances[p].to(device=p.device, dtype=p.dtype)
-                    if exact_s.shape != p.shape:
-                        raise ValueError(
-                            f"grad_variances entry for parameter has shape {tuple(exact_s.shape)}, "
-                            f"expected {tuple(p.shape)}."
-                        )
-                    s_for_gate = exact_s
+                    s_for_gate = grad_variances[p].to(s_hat)
                 else:
                     s_for_gate = s_hat
 
@@ -595,7 +661,7 @@ class SNRAdamW(Optimizer):
                 if wd != 0:
                     p.add_(p, alpha=-lr * wd)
 
-                update = q * m_hat / (v_hat.sqrt() + eps)
+                update = q * m_hat / (denom_sq.sqrt() + eps)
                 p.add_(update, alpha=-lr)
 
                 if track_stats:
@@ -837,6 +903,7 @@ class RotatedSNRAdamW(Optimizer):
         freeze_patience: int = 200,
         freeze_recheck_interval: int = 1000,
         freeze_beta: float = 0.99,
+        basis_statistic: Literal["second_moment", "covariance"] = "second_moment",
     ):
         if grokfast_alpha < 0:
             raise ValueError(f"Invalid grokfast_alpha: {grokfast_alpha}")
@@ -848,13 +915,19 @@ class RotatedSNRAdamW(Optimizer):
         defaults = dict(
             lr=lr, betas=betas, rho=rho, eps=eps, gate_eps=gate_eps, weight_decay=weight_decay,
             gate=gate, lambda_pop=lambda_pop, alpha=alpha, basis_beta=basis_beta,
-            basis_update_interval=basis_update_interval, maximize=maximize,
+            basis_update_interval=basis_update_interval, maximize=maximize, basis_statistic=basis_statistic,
             grokfast_alpha=grokfast_alpha, grokfast_lamb=grokfast_lamb,
             freeze_low_snr=freeze_low_snr, freeze_threshold=freeze_threshold,
             freeze_patience=freeze_patience, freeze_recheck_interval=freeze_recheck_interval,
             freeze_beta=freeze_beta,
         )
         super().__init__(params, defaults)
+
+    def add_param_group(self, param_group: dict) -> None:
+        statistic = param_group.get("basis_statistic", self.defaults["basis_statistic"])
+        if statistic not in {"second_moment", "covariance"}:
+            raise ValueError(f"Unknown basis_statistic: {statistic!r}")
+        super().add_param_group(param_group)
 
     def count_frozen(self) -> tuple[int, int]:
         """Return (parameters_frozen_by_optimizer, total_elements_frozen)."""
@@ -939,8 +1012,19 @@ class RotatedSNRAdamW(Optimizer):
 
                 G = g.float()
                 basis_beta = group["basis_beta"]
-                st["L_cov"].mul_(basis_beta).add_(G @ G.t(), alpha=1 - basis_beta)
-                st["R_cov"].mul_(basis_beta).add_(G.t() @ G, alpha=1 - basis_beta)
+                basis_grad = G
+                gram_weight = 1 - basis_beta
+                if group.get("basis_statistic", "second_moment") == "covariance":
+                    # Center in the original parameter basis, independently of the
+                    # rotating gate. The first observation carries no covariance.
+                    if "basis_mean" not in st:
+                        st["basis_mean"] = G.clone()
+                    weight = (1 - basis_beta) / (1 - basis_beta**t)
+                    basis_grad = G - st["basis_mean"]
+                    st["basis_mean"].lerp_(G, weight)
+                    gram_weight = (1 - basis_beta) * (1 - weight)
+                st["L_cov"].mul_(basis_beta).add_(basis_grad @ basis_grad.t(), alpha=gram_weight)
+                st["R_cov"].mul_(basis_beta).add_(basis_grad.t() @ basis_grad, alpha=gram_weight)
 
                 if t % group["basis_update_interval"] == 0:
                     QL_old, QR_old = st["QL"], st["QR"]

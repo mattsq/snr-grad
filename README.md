@@ -41,13 +41,14 @@ optimizer.zero_grad(set_to_none=True)
 
 ## Gate types
 
-Three gating strategies are available via the `gate` parameter:
+The following gate settings are available via the `gate` parameter:
 
 | Gate     | Formula | Notes |
 |----------|---------|-------|
-| `"snr"`  | `m^2 / (m^2 + l*s + eps)` | **Default.** Smooth SNR shrinker, robust out of the box |
+| `"snr"`  | `m^2 / (m^2 + a*l*s + eps)` | **Default.** Smooth SNR shrinker, robust out of the box |
 | `"soft"` | `relu(m^2 - a*s) / (relu(m^2 - a*s) + l*s + eps)` | Paper Algorithm 1. Has hard threshold floor at `m^2 = a*s` |
 | `"hard"` | `1[m^2 > a*s]` | Binary gate for ablations |
+| `"none"` | `1` | Disable gating for an AdamW or Centered Adam baseline |
 
 Where `m` = bias-corrected first moment, `s` = bias-corrected gradient variance EMA, `a` = alpha, `l` = lambda_pop.
 
@@ -62,6 +63,49 @@ Where `m` = bias-corrected first moment, `s` = bias-corrected gradient variance 
 ```python
 optimizer = SNRAdamW(model.parameters(), lr=3e-4, gate="soft")  # paper default
 ```
+
+## Centered Adam and independent variance probes
+
+`SNRAdamW(denominator="centered")` scales momentum by the temporal standard
+deviation of each minibatch-gradient coordinate. With `betas=(0.95, 0.95)` and
+`gate="none"` this gives the paper's diagonal Centered Adam baseline. Use
+`gate="snr"` to apply the population-risk gate as well. The default denominator
+is `"adam"`. [Paper, Appendix D](https://arxiv.org/html/2610.24839v2#A4)
+
+```python
+opt = SNRAdamW(model.parameters(), lr=3e-4, betas=(0.95, 0.95),
+               denominator="centered", gate="snr", centered_warmup=50)
+loss.backward()
+opt.step()
+```
+
+The centered group fits a mean and a variance on the `beta2` time scale using
+weighted Welford updates. `beta1` controls the update's momentum and `rho`
+controls the gate's residual variance. Matched betas reproduce the centered
+second moment in the paper. The first 50 updates of each parameter use its
+uncentered denominator while fitting all moments. After warmup a very consistent
+gradient can produce a large step. `eps` is added **after** the square root.
+Compared with the original gated optimizer, centering uses one extra
+parameter-shaped buffer. Centered moments use fp32 for fp16/bfloat16 leaves.
+
+The existing `grad_variances` argument supplies the gate. The new
+`denominator_variances` argument supplies centered scaling after warmup. Each
+accepts the same parameter-to-variance mapping on the **minibatch mean** scale
+(unbiased per-example variance divided by batch size). Supply either argument,
+or pass one estimate to both. A missing entry uses that parameter's internal
+estimate. Per-step overrides leave the temporal statistics available for the
+next step.
+
+```python
+opt.zero_grad()
+loss, variances = backward_with_microbatch_variance(model, loss_fn, batch, num_splits=4)
+opt.step(grad_variances=variances, denominator_variances=variances)
+```
+
+In `RotatedSNRAdamW`, `basis_statistic="covariance"` fits the left/right axes to
+centered gradient residuals. The default `"second_moment"` uses raw gradients.
+The centered basis and the centered Adam denominator are separate experiments.
+[Paired results and reproduction commands](benchmarks/whitening/README.md)
 
 ## Finite-dataset correction
 
@@ -1116,7 +1160,9 @@ if stats:
 | `eps` | `float` | `1e-8` | Adam denominator epsilon |
 | `gate_eps` | `float` | `1e-12` | Gate denominator epsilon |
 | `weight_decay` | `float` | `0.0` | Decoupled weight decay |
-| `gate` | `"soft" \| "snr" \| "hard"` | `"snr"` | Gate type (see Gate types) |
+| `gate` | `"soft" \| "snr" \| "hard" \| "none"` | `"snr"` | Gate type (see Gate types) |
+| `denominator` | `"adam" \| "centered"` | `"adam"` | Scaling statistic for the update |
+| `centered_warmup` | `int` | `50` | Uncentered startup steps per centered parameter |
 | `lambda_pop` | `float` | `1.0` | Population-risk scaling factor |
 | `alpha` | `float \| "online" \| "finite"` | `"online"` | Leave-one-out coefficient |
 | `batch_size` | `int \| None` | `None` | Required when `alpha="finite"` |
