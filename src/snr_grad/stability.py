@@ -61,6 +61,7 @@ from snr_grad._core import (
     SNRScheduleFreeMuon,
     SpectralSNRMuon,
     SpectralSNRScheduleFreeMuon,
+    _temporal_denominator_sq,
     compute_gate,
     resolve_alpha,
 )
@@ -410,7 +411,13 @@ def _snr_adamw_map(opt: SNRAdamW, linearization: str, gated: bool) -> FrozenUpda
             t = int(st["step"])
             bc1_next = 1.0 - beta1 ** (t + 1)
             bc2_next = 1.0 - beta2 ** (t + 1)
-            denom = (st["exp_avg_sq"] / bc2_next).sqrt() + eps
+            if group.get("denominator", "adam") == "centered":
+                # Freeze the temporal estimate. A future externally supplied
+                # minibatch variance is unknown at this checkpoint.
+                denom_sq = _temporal_denominator_sq(st, group, t + 1)
+            else:
+                denom_sq = st["exp_avg_sq"] / bc2_next
+            denom = denom_sq.sqrt() + eps
             pre = grok * _momentum_factor(beta1, bc1_next, linearization) / denom
             if gated:
                 # The gate of the most recent step, from the stored state.
@@ -429,9 +436,9 @@ def _snr_adamw_map(opt: SNRAdamW, linearization: str, gated: bool) -> FrozenUpda
             "snr_adamw", False, "optimizer has no SNRAdamW state yet (take a step first)"
         )
     g0 = opt.param_groups[0]
-    reason = "v held fixed"
+    reason = "internal denominator held fixed (excludes per-step variance overrides)"
     if gated:
-        reason += "; gate q frozen at its last value (it actually responds to noise)"
+        reason += "; gate q reconstructed from temporal moments (it actually responds to noise)"
     return FrozenUpdateMap(
         name="snr_adamw_gated" if gated else "snr_adamw_ungated",
         supported=True,

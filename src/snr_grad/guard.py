@@ -96,6 +96,8 @@ from typing import Any, Callable, Literal, Optional
 import torch
 from torch import Tensor
 
+from snr_grad._core import _temporal_denominator_sq
+
 GuardMode = Literal["cap", "refill"]
 Geometry = Literal["auto", "coordinate", "spectral"]
 
@@ -179,13 +181,18 @@ def _adam_moments(state: dict, group: dict) -> Optional[tuple[Tensor, Tensor, fl
     ``second_moment`` is the tensor Adam divides by: ``max_exp_avg_sq`` under AMSGrad,
     else ``exp_avg_sq``.
     """
-    if not all(k in state for k in ("exp_avg", "exp_avg_sq", "step")) or "betas" not in group:
+    if not all(k in state for k in ("exp_avg", "step")) or "betas" not in group:
         return None
     beta1, beta2 = group["betas"]
     t = float(state["step"])
     if t < 1:
         return None
     bc1, bc2 = 1.0 - float(beta1) ** t, 1.0 - float(beta2) ** t
+    if "centered_var" in state:
+        second = _temporal_denominator_sq(state, group, int(t))
+        return state["exp_avg"], second, bc1, 1.0, float(group["eps"])
+    if "exp_avg_sq" not in state:
+        return None
     second = state["max_exp_avg_sq"] if group.get("amsgrad", False) and "max_exp_avg_sq" in state else state["exp_avg_sq"]
     return state["exp_avg"], second, bc1, bc2, float(group.get("eps", 1e-8))
 
@@ -229,8 +236,9 @@ def adam_update_overshoot(optimizer: Any) -> dict[Tensor, float]:
     A free spike monitor: values well above 1 mean the second-moment memory is stale
     relative to the current first moment (study E9: no run whose largest value stayed
     below about 1.85 had a large spike, and every spike above severity 3 came with values
-    of 3.7 or more). It is bounded by :func:`snr_grad.adam_reactivation_gain`. Parameters
-    without Adam-style state are omitted.
+    of 3.7 or more). For the usual uncentered denominator the Adam reactivation analysis applies. Parameters
+    without Adam-style state are omitted. Centered groups use their internal temporal
+    variance, excluding per-step external overrides.
     """
     base = _unwrap(optimizer)
     out: dict[Tensor, float] = {}
@@ -403,8 +411,14 @@ class MemoryGuard:
         exp_avg, _, bc1, bc2, eps = mom
         # v needed for |m_hat| / (sqrt(v_hat) + eps) == limit, stored without bias correction.
         need = exp_avg.abs().mul_(1.0 / (bc1 * self.config.limit)).sub_(eps).clamp_min_(0.0).square_().mul_(bc2)
-        count = (need > state["exp_avg_sq"]).sum() if track else None
-        torch.maximum(state["exp_avg_sq"], need, out=state["exp_avg_sq"])
+        if "centered_var" in state:
+            memory = state["centered_var"]
+            if state["step"] <= group["centered_warmup"]:
+                need.sub_(state["centered_mean"].square())
+        else:
+            memory = state["exp_avg_sq"]
+        count = (need > memory).sum() if track else None
+        torch.maximum(memory, need, out=memory)
         if "max_exp_avg_sq" in state:
             torch.maximum(state["max_exp_avg_sq"], need, out=state["max_exp_avg_sq"])
         return count
