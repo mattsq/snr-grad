@@ -24,22 +24,22 @@ class TestResolveAlpha:
         with pytest.raises(ValueError, match="non-negative"):
             resolve_alpha(value)
 
-    @pytest.mark.parametrize("key", ["online", "fresh", "fresh_batch"])
-    def test_online_aliases(self, key):
-        assert resolve_alpha(key) == 1.0
+    def test_online(self):
+        assert resolve_alpha("online") == 1.0
 
-    @pytest.mark.parametrize("key", ["Online", "FRESH", "Fresh_Batch"])
-    def test_case_insensitive(self, key):
-        assert resolve_alpha(key) == 1.0
+    @pytest.mark.parametrize("key", ["fresh", "fresh_batch", "finite_dataset", "Online", "FINITE"])
+    def test_aliases_and_other_cases_are_rejected(self, key):
+        with pytest.raises(ValueError, match="Unknown alpha"):
+            resolve_alpha(key, batch_size=32, dataset_size=1000)
+
+    def test_bool_is_not_numeric(self):
+        with pytest.raises(ValueError, match="Unknown alpha"):
+            resolve_alpha(True)
 
     def test_finite_basic(self):
         # alpha = b / (n - b) = 32 / (1000 - 32)
         result = resolve_alpha("finite", batch_size=32, dataset_size=1000)
         assert result == pytest.approx(32.0 / 968.0)
-
-    def test_finite_dataset_alias(self):
-        result = resolve_alpha("finite_dataset", batch_size=64, dataset_size=5000)
-        assert result == pytest.approx(64.0 / 4936.0)
 
     def test_finite_missing_batch_size(self):
         with pytest.raises(ValueError, match="batch_size and dataset_size"):
@@ -66,7 +66,7 @@ class TestResolveAlpha:
             resolve_alpha("finite", batch_size=200, dataset_size=100)
 
     def test_unknown_string(self):
-        with pytest.raises(ValueError, match="Unknown alpha spec"):
+        with pytest.raises(ValueError, match="Unknown alpha"):
             resolve_alpha("bogus")
 
 

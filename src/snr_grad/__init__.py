@@ -1,26 +1,27 @@
 """
-SNR / population-risk preconditioner for AdamW (arXiv:2605.01172).
+SNR / population-risk gated optimizers (arXiv:2605.01172) and stability diagnostics.
 """
 
-from snr_grad._core import (
+from snr_grad.gate import (
     AlphaSpec,
     GateType,
-    SNRAdamW,
-    SNRAdamWStats,
-    SNRMuon,
-    RotatedSNRAdamW,
-    SpectralSNRMuon,
-    MARSSNRAdamW,
-    SNRScheduleFreeAdamW,
-    SNRScheduleFreeMuon,
-    RotatedSNRScheduleFreeAdamW,
-    SpectralSNRScheduleFreeMuon,
     compute_gate,
     per_sample_variance_term,
     resolve_alpha,
 )
-from snr_grad.adaptive import (
+from snr_grad.optim import (
     AdaptiveThresholdConfig,
+    FreezeConfig,
+    GatedOptimizer,
+    GateStats,
+    GrokfastConfig,
+    MARSConfig,
+    MARSSNRAdamW,
+    RotatedSNRAdamW,
+    ScheduleFreeConfig,
+    SNRAdamW,
+    SNRMuon,
+    SpectralSNRMuon,
 )
 from snr_grad.activation import (
     ActivationCovarianceSnapshot,
@@ -94,20 +95,21 @@ from snr_grad.stability_sim import (
 __all__ = [
     "AlphaSpec",
     "GateType",
-    "SNRAdamW",
-    "SNRAdamWStats",
-    "SNRMuon",
-    "RotatedSNRAdamW",
-    "SpectralSNRMuon",
-    "MARSSNRAdamW",
-    "SNRScheduleFreeAdamW",
-    "SNRScheduleFreeMuon",
-    "RotatedSNRScheduleFreeAdamW",
-    "SpectralSNRScheduleFreeMuon",
     "compute_gate",
     "per_sample_variance_term",
     "resolve_alpha",
+    "GatedOptimizer",
+    "SNRAdamW",
+    "MARSSNRAdamW",
+    "SNRMuon",
+    "RotatedSNRAdamW",
+    "SpectralSNRMuon",
+    "GateStats",
     "AdaptiveThresholdConfig",
+    "FreezeConfig",
+    "GrokfastConfig",
+    "MARSConfig",
+    "ScheduleFreeConfig",
     "ActivationCovarianceSnapshot",
     "ActivationPrecondConfig",
     "ActivationPreconditioner",

@@ -51,20 +51,9 @@ from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 import torch
 from torch import Tensor, nn
 
-from snr_grad._core import (
-    MARSSNRAdamW,
-    RotatedSNRAdamW,
-    RotatedSNRScheduleFreeAdamW,
-    SNRAdamW,
-    SNRMuon,
-    SNRScheduleFreeAdamW,
-    SNRScheduleFreeMuon,
-    SpectralSNRMuon,
-    SpectralSNRScheduleFreeMuon,
-    _temporal_denominator_sq,
-    compute_gate,
-    resolve_alpha,
-)
+from snr_grad.gate import compute_gate, resolve_alpha
+from snr_grad.optim import MARSSNRAdamW, RotatedSNRAdamW, SNRAdamW, SNRMuon, SpectralSNRMuon
+from snr_grad.optim.base import centered_denominator_sq
 from snr_grad.activation import ActivationCovarianceSnapshot, DoPr, isolated_activation_capture
 from snr_grad.curvature import CurvatureProxy, ParamDict, preserved_rng
 from snr_grad.variance import tree_batch_size, tree_split
@@ -401,9 +390,11 @@ def _snr_adamw_map(opt: SNRAdamW, linearization: str, gated: bool) -> FrozenUpda
             batch_size=group.get("batch_size"),
             dataset_size=group.get("dataset_size"),
         )
-        g_alpha = group.get("grokfast_alpha", 0.0)
-        g_lamb = group.get("grokfast_lamb", 0.0)
-        grok = 1.0 + g_lamb * (1.0 - g_alpha) if g_alpha > 0 and g_lamb > 0 else 1.0
+        if group.get("mars") is not None or group.get("schedule_free") is not None:
+            return FrozenUpdateMap(
+                "snr_adamw", False, "no frozen-linear adapter for MARS or schedule-free SNRAdamW")
+        grokfast = group.get("grokfast")
+        grok = 1.0 + grokfast["lamb"] * (1.0 - grokfast["alpha"]) if grokfast is not None else 1.0
         for p in group["params"]:
             st = opt.state.get(p)
             if not st or "step" not in st or st.get("frozen", False):
@@ -414,7 +405,7 @@ def _snr_adamw_map(opt: SNRAdamW, linearization: str, gated: bool) -> FrozenUpda
             if group.get("denominator", "adam") == "centered":
                 # Freeze the temporal estimate. A future externally supplied
                 # minibatch variance is unknown at this checkpoint.
-                denom_sq = _temporal_denominator_sq(st, group, t + 1)
+                denom_sq = centered_denominator_sq(st, group, t + 1)
             else:
                 denom_sq = st["exp_avg_sq"] / bc2_next
             denom = denom_sq.sqrt() + eps
@@ -505,12 +496,8 @@ def _dopr_map(
     )
 
 
-_NONLINEAR = (
-    SNRMuon, SpectralSNRMuon, SNRScheduleFreeMuon, SpectralSNRScheduleFreeMuon,
-)
-_UNSUPPORTED = (
-    RotatedSNRAdamW, RotatedSNRScheduleFreeAdamW, SNRScheduleFreeAdamW, MARSSNRAdamW,
-)
+_NONLINEAR = (SNRMuon, SpectralSNRMuon)
+_UNSUPPORTED = (RotatedSNRAdamW, MARSSNRAdamW)
 
 
 def frozen_update_map(

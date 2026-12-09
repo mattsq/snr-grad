@@ -10,7 +10,7 @@ frozen parameters (``requires_grad=False``) and from parameter 1 at step 10.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 import torch
 

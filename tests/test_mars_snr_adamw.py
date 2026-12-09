@@ -4,7 +4,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from snr_grad import MARSSNRAdamW, SNRAdamWStats
+from snr_grad import MARSConfig, MARSSNRAdamW, SNRAdamW
 
 
 def _make_model_and_loss(dim=10, seed=0):
@@ -36,10 +36,15 @@ class TestMARSSNRAdamWConstruction:
         opt = MARSSNRAdamW(model.parameters())
         assert opt.defaults["gate"] == "snr"
         assert opt.defaults["alpha"] == "online"
-        assert opt.defaults["gamma"] == 0.025
-        assert opt.defaults["mars_clip"] == 1.0
-        assert opt.defaults["optimize_1d"] is False
-        assert opt.defaults["caution"] is False
+        assert opt.defaults["mars"] == dict(gamma=0.025, clip=1.0, apply_to_1d=False, caution=False)
+
+    def test_mars_snradamw_is_snradamw_with_mars(self):
+        model = nn.Linear(5, 1)
+        assert MARSSNRAdamW(model.parameters()).defaults == SNRAdamW(model.parameters(), mars=MARSConfig()).defaults
+
+    def test_mars_none_raises(self):
+        with pytest.raises(ValueError, match="MARS config"):
+            MARSSNRAdamW(nn.Linear(5, 1).parameters(), mars=None)
 
     @pytest.mark.parametrize("gate", ["soft", "snr", "hard"])
     def test_valid_gate_types(self, gate):
@@ -49,13 +54,13 @@ class TestMARSSNRAdamWConstruction:
 
     def test_invalid_gamma_raises(self):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid gamma"):
-            MARSSNRAdamW(model.parameters(), gamma=-0.01)
+        with pytest.raises(ValueError, match="MARS gamma"):
+            MARSSNRAdamW(model.parameters(), mars=MARSConfig(gamma=-0.01))
 
     def test_invalid_mars_clip_raises(self):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid mars_clip"):
-            MARSSNRAdamW(model.parameters(), mars_clip=-1.0)
+        with pytest.raises(ValueError, match="MARS clip"):
+            MARSSNRAdamW(model.parameters(), mars=MARSConfig(clip=-1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -82,7 +87,7 @@ class TestMARSSNRAdamWStep:
 
     def test_caution_flag_runs(self):
         model, target = _make_model_and_loss()
-        opt = MARSSNRAdamW(model.parameters(), lr=1e-2, gate="snr", caution=True)
+        opt = MARSSNRAdamW(model.parameters(), lr=1e-2, gate="snr", mars=MARSConfig(caution=True))
         w_before = model.weight.data.clone()
         _do_step(model, target, opt)
         assert not torch.equal(model.weight.data, w_before)
@@ -93,9 +98,9 @@ class TestMARSSNRAdamWStep:
         torch.manual_seed(3)
         grads = torch.randn(5, 4, 3, dtype=torch.float64)
         params = [nn.Parameter(torch.zeros(4, 3, dtype=torch.float64)) for _ in range(2)]
-        settings = dict(lr=1e-2, gate="snr", gamma=0.2, mars_clip=None)
-        plain = MARSSNRAdamW([params[0]], caution=False, **settings)
-        cautious = MARSSNRAdamW([params[1]], caution=True, **settings)
+        settings = dict(lr=1e-2, gate="snr")
+        plain = MARSSNRAdamW([params[0]], mars=MARSConfig(gamma=0.2, clip=None), **settings)
+        cautious = MARSSNRAdamW([params[1]], mars=MARSConfig(gamma=0.2, clip=None, caution=True), **settings)
         for grad in grads:
             before = [p.detach().clone() for p in params]
             for p in params:
@@ -108,11 +113,11 @@ class TestMARSSNRAdamWStep:
             mask /= mask.mean().clamp(min=1e-3)
             torch.testing.assert_close(before[1] - params[1], (before[0] - params[0]) * mask)
 
-    def test_optimize_1d_flag_behaves_correctly(self):
-        # We verify optimize_1d=True and False both run and update bias
-        for optimize_1d in (False, True):
+    def test_apply_to_1d_flag_behaves_correctly(self):
+        # We verify apply_to_1d=True and False both run and update bias
+        for apply_to_1d in (False, True):
             model, target = _make_model_and_loss()
-            opt = MARSSNRAdamW(model.parameters(), lr=1e-2, gate="snr", optimize_1d=optimize_1d)
+            opt = MARSSNRAdamW(model.parameters(), lr=1e-2, gate="snr", mars=MARSConfig(apply_to_1d=apply_to_1d))
             b_before = model.bias.data.clone()
             _do_step(model, target, opt)
             assert not torch.equal(model.bias.data, b_before)
@@ -165,7 +170,7 @@ class TestMARSSNRAdamWStats:
     def test_multidimensional_tensors_mars_active(self):
         # Create a 3D parameter (e.g. simulating a 1D conv or general 3D weight tensor)
         p3d = nn.Parameter(torch.randn(2, 3, 4))
-        opt = MARSSNRAdamW([p3d], lr=1e-3, optimize_1d=False)
+        opt = MARSSNRAdamW([p3d], lr=1e-3, mars=MARSConfig(apply_to_1d=False))
         
         # Take a step
         loss = p3d.sum()

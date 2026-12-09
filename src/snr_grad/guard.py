@@ -96,7 +96,7 @@ from typing import Any, Callable, Literal, Optional
 import torch
 from torch import Tensor
 
-from snr_grad._core import _temporal_denominator_sq
+from snr_grad.optim.base import centered_denominator_sq
 
 GuardMode = Literal["cap", "refill"]
 Geometry = Literal["auto", "coordinate", "spectral"]
@@ -189,7 +189,7 @@ def _adam_moments(state: dict, group: dict) -> Optional[tuple[Tensor, Tensor, fl
         return None
     bc1, bc2 = 1.0 - float(beta1) ** t, 1.0 - float(beta2) ** t
     if "centered_var" in state:
-        second = _temporal_denominator_sq(state, group, int(t))
+        second = centered_denominator_sq(state, group, int(t))
         return state["exp_avg"], second, bc1, 1.0, float(group["eps"])
     if "exp_avg_sq" not in state:
         return None

@@ -44,12 +44,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Protocol, Sequenc
 import torch
 from torch import Tensor, nn
 
-from snr_grad._core import (
-    GateType,
-    compute_gate,
-    per_sample_variance_term,
-    resolve_alpha,
-)
+from snr_grad.gate import GateType, compute_gate, per_sample_variance_term, resolve_alpha
 
 __all__ = [
     "VarianceEstimator",

@@ -1,24 +1,29 @@
-"""Golden-trajectory cases: one per optimizer configuration worth pinning."""
+"""Golden-trajectory cases: one per optimizer configuration worth pinning.
+
+The trajectories were recorded with the nine optimizer classes that preceded the
+shared step; each case is written here in the current API. The old class a case
+pinned is noted where the translation is not obvious.
+"""
 
 from __future__ import annotations
 
 from snr_grad import (
+    FreezeConfig,
+    GrokfastConfig,
+    MARSConfig,
     MARSSNRAdamW,
     RotatedSNRAdamW,
-    RotatedSNRScheduleFreeAdamW,
+    ScheduleFreeConfig,
     SNRAdamW,
     SNRMuon,
-    SNRScheduleFreeAdamW,
-    SNRScheduleFreeMuon,
     SpectralSNRMuon,
-    SpectralSNRScheduleFreeMuon,
 )
 
 from tests.golden.harness import Case
 
-FREEZE = dict(freeze_low_snr=True, freeze_threshold=0.45, freeze_patience=3,
-              freeze_recheck_interval=12, freeze_beta=0.5)
-GROK = dict(grokfast_alpha=0.9, grokfast_lamb=2.0)
+FREEZE = dict(freeze=FreezeConfig(threshold=0.45, patience=3, recheck_interval=12, beta=0.5))
+GROK = dict(grokfast=GrokfastConfig(alpha=0.9, lamb=2.0))
+SF = ScheduleFreeConfig()
 
 
 def _groups(params, first, rest):
@@ -55,15 +60,16 @@ CASES = [
                                               lr=0.01, track_stats=True)),
     # MARSSNRAdamW
     Case("mars_default", lambda p: MARSSNRAdamW(p, lr=0.01, track_stats=True)),
-    Case("mars_caution_1d", lambda p: MARSSNRAdamW(p, lr=0.01, caution=True, optimize_1d=True, mars_clip=None)),
+    Case("mars_caution_1d", lambda p: MARSSNRAdamW(p, lr=0.01, mars=MARSConfig(caution=True, apply_to_1d=True, clip=None))),
     Case("mars_centered", lambda p: MARSSNRAdamW(p, lr=0.01, denominator="centered", centered_warmup=5)),
     Case("mars_adaptive_freeze", lambda p: MARSSNRAdamW(p, lr=0.01, track_stats=True, adaptive_threshold=dict(
         mode="target_mean_gate", update_interval=5, warmup_steps=5), **FREEZE)),
-    Case("mars_gradvars_finite", lambda p: MARSSNRAdamW(p, lr=0.01, alpha="finite", dataset_size=800, caution=True),
+    Case("mars_gradvars_finite", lambda p: MARSSNRAdamW(p, lr=0.01, alpha="finite", dataset_size=800,
+                                                            mars=MARSConfig(caution=True)),
          grad_variances=True, step_batch_size=True),
     # SNRMuon
     Case("muon_post", lambda p: SNRMuon(p, lr=0.01)),
-    Case("muon_pre", lambda p: SNRMuon(p, lr=0.01, muon_mode="pre", muon_ns_steps=3)),
+    Case("muon_pre", lambda p: SNRMuon(p, lr=0.01, gate_placement="before_ns", ns_steps=3)),
     Case("muon_finite_freeze_grok", lambda p: SNRMuon(p, lr=0.01, alpha="finite", batch_size=32, dataset_size=400,
                                                        maximize=True, weight_decay=0.1, **FREEZE, **GROK)),
     # RotatedSNRAdamW
@@ -75,22 +81,25 @@ CASES = [
         p, lr=0.01, gate="snr", basis_update_interval=10, maximize=True, weight_decay=0.1, **FREEZE, **GROK)),
     # SpectralSNRMuon
     Case("spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01)),
-    Case("spectral_muon_diag", lambda p: SpectralSNRMuon(p, lr=0.01, variant="muon_spectral_gate")),
-    Case("spectral_adam_full", lambda p: SpectralSNRMuon(p, lr=0.01, mode="full")),
+    Case("spectral_muon_diag", lambda p: SpectralSNRMuon(p, lr=0.01, singular_values="gate")),
+    Case("spectral_adam_full", lambda p: SpectralSNRMuon(p, lr=0.01, coefficients="full")),
     Case("spectral_muon_full_grok_freeze", lambda p: SpectralSNRMuon(
-        p, lr=0.01, variant="muon_spectral_gate", mode="full", weight_decay=0.1, **FREEZE, **GROK)),
-    # Schedule-free
-    Case("sf_adamw_default", lambda p: SNRScheduleFreeAdamW(p, lr=0.01), schedule_free=True),
-    Case("sf_adamw_options", lambda p: SNRScheduleFreeAdamW(
-        p, lr=0.01, gate="soft", sf_warmup_steps=5, sf_r=1.0, sf_lr_power=1.0, weight_decay=0.1,
-        alpha="finite", dataset_size=900, maximize=True, **GROK),
+        p, lr=0.01, singular_values="gate", coefficients="full", weight_decay=0.1, **FREEZE, **GROK)),
+    # Schedule-free (formerly SNRScheduleFreeAdamW, SNRScheduleFreeMuon, which gated before
+    # Newton-Schulz, RotatedSNRScheduleFreeAdamW and SpectralSNRScheduleFreeMuon)
+    Case("sf_adamw_default", lambda p: SNRAdamW(p, lr=0.01, schedule_free=SF), schedule_free=True),
+    Case("sf_adamw_options", lambda p: SNRAdamW(
+        p, lr=0.01, gate="soft", schedule_free=ScheduleFreeConfig(warmup_steps=5, r=1.0, lr_power=1.0),
+        weight_decay=0.1, alpha="finite", dataset_size=900, maximize=True, **GROK),
          schedule_free=True, grad_variances=True, step_batch_size=True),
-    Case("sf_muon", lambda p: SNRScheduleFreeMuon(p, lr=0.01, weight_decay=0.1, alpha="finite", batch_size=32,
-                                                  dataset_size=400, **GROK), schedule_free=True),
-    Case("sf_rotated", lambda p: RotatedSNRScheduleFreeAdamW(
-        p, lr=0.01, basis_update_interval=10, weight_decay=0.1, maximize=True, sf_warmup_steps=3, **GROK),
+    Case("sf_muon", lambda p: SNRMuon(p, lr=0.01, gate_placement="before_ns", schedule_free=SF, weight_decay=0.1,
+                                      alpha="finite", batch_size=32, dataset_size=400, **GROK), schedule_free=True),
+    Case("sf_rotated", lambda p: RotatedSNRAdamW(
+        p, lr=0.01, basis_update_interval=10, weight_decay=0.1, maximize=True,
+        schedule_free=ScheduleFreeConfig(warmup_steps=3), **GROK),
          schedule_free=True),
-    Case("sf_spectral_adam_diag", lambda p: SpectralSNRScheduleFreeMuon(p, lr=0.01), schedule_free=True),
-    Case("sf_spectral_muon_full", lambda p: SpectralSNRScheduleFreeMuon(
-        p, lr=0.01, variant="muon_spectral_gate", mode="full", weight_decay=0.1, **GROK), schedule_free=True),
+    Case("sf_spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01, schedule_free=SF), schedule_free=True),
+    Case("sf_spectral_muon_full", lambda p: SpectralSNRMuon(
+        p, lr=0.01, singular_values="gate", coefficients="full", weight_decay=0.1, schedule_free=SF, **GROK),
+         schedule_free=True),
 ]
