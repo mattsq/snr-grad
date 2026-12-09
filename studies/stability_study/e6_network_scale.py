@@ -32,7 +32,7 @@ from snr_grad import (
     LowRankCurvature,
     QuadraticStabilitySimulator,
     StabilityProbe,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     detect_excursions,
 )
 
@@ -44,7 +44,7 @@ def analyse(task, model, opt, name, lr, cfg, seed, ranks, n_real, n_sim, horizon
     gen = torch.Generator().manual_seed(seed)
     params = [p for p in model.parameters() if p.requires_grad]
     batch = task.sample(cfg.probe_k * cfg.batch_size, gen)
-    grads = collect_microbatch_gradients(model, bl.mse, batch, num_splits=cfg.probe_k)
+    grads = microbatch_gradients(model, bl.mse, batch, num_splits=cfg.probe_k)
     x_c, y_c = task.x_val[:256], task.y_val[:256]
     out_loss = lambda o: 0.5 * ((o - y_c) ** 2).sum(1).mean()  # noqa: E731
     base = bl.val_loss(task, model)

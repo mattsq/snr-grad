@@ -1,6 +1,6 @@
 # Proposal: simpler, consistent interfaces for `snr_grad`
 
-**Status:** Proposal, not implemented
+**Status:** Implemented on branch `claude/friendly-clarke-4tysmm`. Sections 1 to 7 are the proposal as written. Section 8 records the decisions taken and where the result differs from the proposal.
 **Scope:** `src/snr_grad/` (about 9,500 lines). Tests, benchmarks and studies are call sites to migrate, not targets of the redesign.
 
 ## 1. Summary
@@ -303,3 +303,47 @@ Each phase is one pull request with the full test suite passing.
 3. **Fill feature gaps.** After phase 1, the following become cheap because they live in the shared pipeline: freezing, adaptive thresholds and `track_stats` for the schedule-free and Muon-family optimizers; `maximize` for the spectral optimizers; `alpha="finite"` everywhere; Grokfast with MARS; `denominator="centered"` for `SNRMuon` and `SpectralSNRMuon`. Each is new behaviour without benchmark results in this repository. Which of them are wanted?
 4. **External variances in a rotated or spectral basis.** A per-coordinate variance from `grad_variances` does not describe the rotated coordinates. The proposal rejects such entries with an error. The alternative is to apply them only to the parameters that use the diagonal geometry and report how many entries were skipped.
 5. **Diagnostics namespace.** Should the stability tools leave the top-level namespace (`snr_grad.stability.StabilityProbe`), or stay exported there permanently?
+
+## 8. Decisions and the result
+
+### 8.1 Answers to section 7
+
+1. **Deprecation policy:** none. The package has a single user, so old names, keywords and classes were removed outright, with no warnings, factories or shims. Every call site in the repository (tests, benchmarks, studies, README) was migrated instead. Section 5's compatibility plan for old keywords therefore does not apply.
+2. **Unify defaults:** only if a benchmark shows that `gate="snr"` and `betas=(0.9, 0.999)` are better for `RotatedSNRAdamW` and `SpectralSNRMuon`. Until that benchmark exists, both keep `gate="soft"` and `betas=(0.9, 0.95)`.
+3. **Feature gaps:** filled as widely as is reasonable. Every class accepts every option (`freeze`, `grokfast`, `schedule_free`, `mars`, `adaptive_threshold`, `track_stats`, `maximize`, `alpha="finite"`, `denominator="centered"`). The one exception is `MARSConfig(caution=True)`, which the matrix classes (`SNRMuon`, `RotatedSNRAdamW`, `SpectralSNRMuon`) reject, because the cautious mask needs an update that is computed per coordinate.
+4. **External variances in a rotated or spectral basis:** rejected with a `ValueError`, as proposed. `SNRMuon` accepts them, because its moments and gate stay per coordinate.
+5. **Diagnostics namespace:** the stability tools stay exported from the top level, and the modules stay flat (`stability.py`, `stability_sim.py`, `stability_theory.py`, `curvature.py`). No `stability/` subpackage.
+
+### 8.2 Layout as built
+
+```text
+snr_grad/
+  __init__.py          # everything public, including the stability tools
+  gate.py              # compute_gate, resolve_alpha, GateType, AlphaSpec
+  optim/
+    base.py            # GatedOptimizer: the shared step, validation, state_dict, inspect, gate_for
+    geometry.py        # Coordinate, Orthogonalized (Newton-Schulz), Rotated (SOAP), Spectral (SVD)
+    features.py        # the option configs, their per-step helpers, GateStats
+    moments.py         # Moments, moments(): the only reader of state layouts
+    optimizers.py      # SNRAdamW, MARSSNRAdamW, SNRMuon, RotatedSNRAdamW, SpectralSNRMuon
+    wrapper.py         # OptimizerWrapper, unwrap
+  adaptive.py          # adaptive threshold controller (not moved)
+  activation.py        # ActivationPreconditioner, DoPr
+  guard.py             # MemoryGuard, GuardedOptimizer, adam_update_overshoot
+  variance.py          # estimators, microbatch primitives, scale conversion
+  curvature.py  stability.py  stability_sim.py  stability_theory.py
+```
+
+Differences from section 4.7: the schedule-free update lives in `features.py` instead of a separate `iterate.py`; the state view is the public `optim/moments.py` (`Moments`, `moments()`) instead of a private `_moments.py`; `adaptive.py` stays at the top level.
+
+### 8.3 Interface changes beyond section 4
+
+- **State view.** `Moments.raise_denominator_(floor)` is a method of the view, not a free function. `GatedOptimizer.linearization` is a property: it reports `"none"` when a group uses MARS or schedule-free iteration, because those updates have no frozen linear map, and otherwise the class attribute `update_linearization`.
+- **Microbatch variance.** `backward_with_microbatch_variance` lost `loss_reduction` (the shared `loss_fn` always returns a mean) and renamed `accumulate_full_grad` to `write_mean_grad`. With `write_mean_grad=False` the call is a read-only probe. `microbatch_gradients` takes `equal_splits=True`, which rejects batches that do not divide evenly; with `equal_splits=False` the chunks follow `torch.tensor_split`. It restores `.grad` and the random-number state, and does not trigger `DoPr`'s activation capture.
+- **Curvature proxies.** Subclasses implement `_matvec`, and optionally `_quad` and `_matvec_flat`; the public `matvec`, `quad`, `bilinear` and `matvec_flat(vec, params=None)` count and time the calls. Every proxy has `params`, which replaces `ActivationCurvature.covered_params()`. `QuadraticStabilitySimulator(subspace="auto")` uses `curvature.subspace()` and raises a `ValueError` if the proxy covers different parameters from the simulator.
+- **`HessianCurvature`** computes Hessian-vector products by double backward instead of forward-over-reverse. The old form failed for losses such as `F.mse_loss`, whose backward builds tensors that `jvp` cannot handle.
+- **Top-level exports** add `Moments`, `moments`, `OptimizerWrapper`, `unwrap`, `LossFn`, `microbatch_gradients`, `mean_gradient`, `variance_of_mean` and `per_example_variance_from_batch_mean`.
+
+### 8.4 Numerics and checkpoints
+
+The golden-trajectory tests written in phase 0 pass unchanged after every phase, so the refactor changed no result for the configurations they cover. The three probable bugs in section 2.8 are addressed by the shared step: `load_state_dict` restores every fp32 state tensor of a half-precision parameter, whatever the geometry; all overrides are validated before any parameter changes; and option configs are stored in param groups as plain dicts.

@@ -35,7 +35,7 @@ from snr_grad import (
     LowRankCurvature,
     QuadraticStabilitySimulator,
     StabilityProbe,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     detect_excursions,
     frozen_update_map,
 )
@@ -83,7 +83,7 @@ def real_continuations(lang, model, opt, lr, a, val, seed):
 def build_simulator(lang, model, opt, lr, a, val, gen, rank=RANK):
     t0 = time.perf_counter()
     b = max(1, a.B // 4)
-    grads = collect_microbatch_gradients(model, lm_loss, lang.sample(K * b, a.L, gen), num_splits=K)
+    grads = microbatch_gradients(model, lm_loss, lang.sample(K * b, a.L, gen), num_splits=K)
     t_probe = time.perf_counter() - t0
     params = [p for p in model.parameters() if p.requires_grad]
     model.eval()

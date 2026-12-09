@@ -23,7 +23,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from snr_grad import SNRAdamW
+from snr_grad import GrokfastConfig, SNRAdamW
 
 
 # ---------------------------------------------------------------------------
@@ -140,14 +140,14 @@ def run_experiment(cfg):
     grokfast_kwargs = dict(
         lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
         alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-        lambda_pop=0.0, grokfast_alpha=cfg.grokfast_alpha, grokfast_lamb=cfg.grokfast_lamb,
+        lambda_pop=0.0, grokfast=GrokfastConfig(alpha=cfg.grokfast_alpha, lamb=cfg.grokfast_lamb),
     )
     
     # 4. Grokfast-SNR Synergy
     grokfast_snr_kwargs = dict(
         lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
         alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-        lambda_pop=cfg.lambda_pop, grokfast_alpha=cfg.grokfast_alpha, grokfast_lamb=cfg.grokfast_lamb,
+        lambda_pop=cfg.lambda_pop, grokfast=GrokfastConfig(alpha=cfg.grokfast_alpha, lamb=cfg.grokfast_lamb),
     )
 
     baselines = {

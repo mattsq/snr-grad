@@ -24,7 +24,7 @@ from snr_grad import (
     LowRankCurvature,
     QuadraticStabilitySimulator,
     StabilityProbe,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     detect_excursions,
 )
 
@@ -47,7 +47,7 @@ def main():
             opt.step()
         seed = 99
         params = [p for p in model.parameters() if p.requires_grad]
-        grads = collect_microbatch_gradients(model, bl.mse, task.sample(32 * 16, gen), num_splits=32)
+        grads = microbatch_gradients(model, bl.mse, task.sample(32 * 16, gen), num_splits=32)
         x_c, y_c = task.x_val[:256], task.y_val[:256]
         ggn = GGNCurvature(model, x_c, lambda o: 0.5 * ((o - y_c) ** 2).sum(1).mean(), params=params)
         base = bl.val_loss(task, model)

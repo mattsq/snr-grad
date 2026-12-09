@@ -2,7 +2,7 @@
 Synthetic benchmark: SNRMuon vs SNRAdamW vs AdamW on sparse regression.
 
 Demonstrates the SNR+Muon hybrid optimizer on 2D weight matrices,
-comparing Newton-Schulz orthogonalization modes (pre/post gating)
+comparing gate placements (gate_placement="after_ns" or "before_ns" Newton-Schulz)
 against the standard SNRAdamW and plain AdamW baselines.
 
 Problem setup mirrors benchmark.py but uses a two-layer linear network
@@ -131,17 +131,17 @@ def run_one_seed(make_optimizer_fn, cfg, seed):
 
 def run_all(cfg):
     optimizers = {
-        "SNRMuon (post)": lambda params: SNRMuon(
+        "SNRMuon (after_ns)": lambda params: SNRMuon(
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,
             gate="snr", rho=0.99, alpha="finite",
             batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-            muon_mode="post",
+            gate_placement="after_ns",
         ),
-        "SNRMuon (pre)": lambda params: SNRMuon(
+        "SNRMuon (before_ns)": lambda params: SNRMuon(
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,
             gate="snr", rho=0.99, alpha="finite",
             batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-            muon_mode="pre",
+            gate_placement="before_ns",
         ),
         "SNRAdamW": lambda params: SNRAdamW(
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,
@@ -173,8 +173,8 @@ def run_all(cfg):
 # ---------------------------------------------------------------------------
 
 COLORS = {
-    "SNRMuon (post)": "tab:green",
-    "SNRMuon (pre)": "tab:purple",
+    "SNRMuon (after_ns)": "tab:green",
+    "SNRMuon (before_ns)": "tab:purple",
     "SNRAdamW": "tab:blue",
     "AdamW": "tab:orange",
 }

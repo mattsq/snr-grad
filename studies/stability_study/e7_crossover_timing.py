@@ -32,7 +32,7 @@ from snr_grad import (
     LowRankCurvature,
     QuadraticStabilitySimulator,
     StabilityProbe,
-    collect_microbatch_gradients,
+    microbatch_gradients,
 )
 
 S, T, K, RANK = 8, 100, 32, 16
@@ -69,7 +69,7 @@ def measure(lang, d, layers, L, B, gen):
     b = max(1, B // 4)
     probe_batch = lang.sample(K * b, L, gen)
     t0 = time.perf_counter()
-    grads = collect_microbatch_gradients(model, lm_loss, probe_batch, num_splits=K)
+    grads = microbatch_gradients(model, lm_loss, probe_batch, num_splits=K)
     t_probe = time.perf_counter() - t0
     params = [p for p in model.parameters() if p.requires_grad]
     model.eval()

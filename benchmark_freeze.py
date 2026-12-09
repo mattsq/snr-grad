@@ -2,8 +2,8 @@
 Benchmark: persistent-gate `requires_grad` freezing.
 
 Compares each of the four SNR-gated optimizers in two arms:
-  - baseline: freeze_low_snr=False
-  - freeze:   freeze_low_snr=True
+  - baseline: freeze=None
+  - freeze:   freeze=FreezeConfig(...)
 
 on an overparameterized MLP regressing onto a small noisy sparse target. Most
 of the network is excess capacity and its gates should collapse to ~0 over
@@ -39,7 +39,7 @@ import psutil
 import torch
 import torch.nn as nn
 
-from snr_grad import RotatedSNRAdamW, SNRAdamW, SNRMuon, SpectralSNRMuon
+from snr_grad import FreezeConfig, RotatedSNRAdamW, SNRAdamW, SNRMuon, SpectralSNRMuon
 
 
 # ---------------------------------------------------------------------------
@@ -147,12 +147,11 @@ def run_one_seed(
 
     opt_kwargs: dict = dict(lr=cfg.lr, weight_decay=cfg.weight_decay)
     if arm == "freeze":
-        opt_kwargs.update(
-            freeze_low_snr=True,
-            freeze_threshold=cfg.freeze_threshold,
-            freeze_patience=cfg.freeze_patience,
-            freeze_recheck_interval=cfg.freeze_recheck_interval,
-            freeze_beta=cfg.freeze_beta,
+        opt_kwargs["freeze"] = FreezeConfig(
+            threshold=cfg.freeze_threshold,
+            patience=cfg.freeze_patience,
+            recheck_interval=cfg.freeze_recheck_interval,
+            beta=cfg.freeze_beta,
         )
     optimizer = opt_cls(model.parameters(), **opt_kwargs)
 
@@ -168,7 +167,7 @@ def run_one_seed(
 
         # When every param is frozen, the loss has no grad_fn and backward
         # would raise. Skip backward in that case; optimizer.step() is still
-        # called so the recheck cadence keeps advancing _global_step and will
+        # called so the recheck cadence keeps advancing the group's freeze_clock and will
         # eventually unfreeze the params for re-evaluation.
         if loss.requires_grad:
             t0 = time.perf_counter()

@@ -22,6 +22,7 @@ from snr_grad.optim.optimizers import (
     SNRMuon,
     SpectralSNRMuon,
 )
+from snr_grad.optim.wrapper import OptimizerWrapper, unwrap
 
 __all__ = [
     "GatedOptimizer",
@@ -38,4 +39,6 @@ __all__ = [
     "GateStats",
     "Moments",
     "moments",
+    "OptimizerWrapper",
+    "unwrap",
 ]

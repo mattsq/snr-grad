@@ -39,6 +39,32 @@ optimizer.step()
 optimizer.zero_grad(set_to_none=True)
 ```
 
+The package has five optimizer classes, which differ only in the geometry of the update:
+`SNRAdamW` (per coordinate), `MARSSNRAdamW` (`SNRAdamW` with MARS variance reduction
+switched on), `SNRMuon` (Newton-Schulz orthogonalization), `RotatedSNRAdamW` (a SOAP-style
+eigenbasis) and `SpectralSNRMuon` (an SVD basis). They share one step and one set of
+options. Every option after `lr` is keyword-only, and the optional stages are passed as
+small config objects:
+
+```python
+from snr_grad import (FreezeConfig, GrokfastConfig, MARSConfig, ScheduleFreeConfig,
+                      AdaptiveThresholdConfig, SNRAdamW)
+
+optimizer = SNRAdamW(
+    model.parameters(), lr=3e-4,
+    freeze=FreezeConfig(),                 # stop backward through long-gated parameters
+    grokfast=GrokfastConfig(),             # amplify slow gradient components
+    mars=MARSConfig(),                     # MARS variance reduction
+    schedule_free=ScheduleFreeConfig(),    # iterate averaging instead of an lr schedule
+    adaptive_threshold=AdaptiveThresholdConfig(mode="target_mean_gate"),
+)
+```
+
+Each option accepts its config, a plain dict of the config's fields, or `None` (off, the
+default), and works on every class and in per-group settings. The one exception is
+`MARSConfig(caution=True)`, which needs a per-coordinate update and is rejected by the
+three matrix classes.
+
 ## Gate types
 
 The following gate settings are available via the `gate` parameter:
@@ -113,12 +139,15 @@ centered gradient residuals. The default `"second_moment"` uses raw gradients.
 The centered basis and the centered Adam denominator are separate experiments.
 [Paired results, figures and reproduction commands](benchmarks/whitening/README.md)
 
-`MARSSNRAdamW` and `RotatedSNRAdamW` accept the same `denominator` and
-`centered_warmup` options, but not `denominator_variances`.
+Every class accepts the same `denominator` and `centered_warmup` options.
+`grad_variances` and `denominator_variances` describe coordinates, so they apply only to
+parameters whose moments live in the coordinate basis: an entry for a 2-D parameter of
+`RotatedSNRAdamW` or `SpectralSNRMuon` raises `ValueError` before anything is updated.
 
-- `MARSSNRAdamW` centers the corrected gradient `c_t`, which is also what its
-  momentum and gate see. Parameters that skip the MARS correction
-  (`optimize_1d=False`) center the raw gradient.
+- With `mars=MARSConfig()` the optimizer centers the corrected gradient `c_t`, which is
+  also what its momentum and gate see. Parameters that skip the MARS correction
+  (`MARSConfig(apply_to_1d=False)`, the default, for 1-D parameters) center the raw
+  gradient.
 - `RotatedSNRAdamW` fits the mean and variance of 2-D parameters in its rotated
   basis. At each basis change the mean is rotated exactly, and the variance is
   rotated by the squared rotation, the approximation SOAP uses for the second
@@ -145,27 +174,25 @@ optimizer = SNRAdamW(
 
 ## Freezing low-SNR parameters to save backward compute
 
-The gate `q` already suppresses noise-dominated updates, but the backward pass still computes the gradients and stores the activations needed for them. When a parameter's gate sits near zero for many consecutive steps, those resources are wasted. Setting `freeze_low_snr=True` makes the optimizer track an EMA of each parameter's gate and call `p.requires_grad_(False)` once the EMA has been below `freeze_threshold` for `freeze_patience` steps. PyTorch's autograd then propagates `needs_input_grad=False` through the subgraph: when every leaf in a module is frozen, its activations are not retained and its backward kernels do not run. Frozen parameters are re-enabled every `freeze_recheck_interval` steps so they can recover if their signal returns.
+The gate `q` already suppresses noise-dominated updates, but the backward pass still computes the gradients and stores the activations needed for them. When a parameter's gate sits near zero for many consecutive steps, those resources are wasted. Passing `freeze=FreezeConfig(...)` makes the optimizer track an EMA of each parameter's gate (decay `beta`) and call `p.requires_grad_(False)` once the EMA has been below `threshold` for `patience` steps. PyTorch's autograd then propagates `needs_input_grad=False` through the subgraph: when every leaf in a module is frozen, its activations are not retained and its backward kernels do not run. Frozen parameters are re-enabled every `recheck_interval` steps of their param group so they can recover if their signal returns.
 
 ```python
+from snr_grad import FreezeConfig, SNRAdamW
+
 optimizer = SNRAdamW(
     model.parameters(),
     lr=3e-4,
-    freeze_low_snr=True,
-    freeze_threshold=0.05,
-    freeze_patience=200,
-    freeze_recheck_interval=1000,
-    freeze_beta=0.99,
+    freeze=FreezeConfig(threshold=0.05, patience=200, recheck_interval=1000, beta=0.99),
 )
 ```
 
-The same flag works on all four optimizers (`SNRAdamW`, `SNRMuon`, `RotatedSNRAdamW`, `SpectralSNRMuon`). Each exposes an `opt.count_frozen()` method returning `(parameters_frozen, elements_frozen)`; `SNRAdamW` additionally reports these in `opt.last_stats` when `track_stats=True`. Parameters the user has already set to `requires_grad=False` are not touched by the recheck. `benchmark_freeze.py` compares the freeze and baseline arms on an overparameterized MLP.
+The option works on all five classes. Each exposes `opt.count_frozen()`, returning `(parameters_frozen, elements_frozen)`, and reports the same counts in `opt.last_stats` when `track_stats=True`. Parameters the user has already set to `requires_grad=False` are not touched by the recheck. `benchmark_freeze.py` compares the freeze and baseline arms on an overparameterized MLP.
 
 ## Adaptive thresholding (self-tuning the gate)
 
 A fixed threshold says "suppress gradients when `m^2/s` is below a manually chosen boundary". As gradient statistics drift during training — noise level changes, the signal support moves — that fixed boundary stops meaning the same thing, so the gate quietly becomes too permissive or too suppressive. Adaptive thresholding instead *chooses* the boundary so the gate maintains a target behaviour.
 
-Pass an `adaptive_threshold` config (a dataclass or a plain dict) to `SNRAdamW` or `MARSSNRAdamW`. The controller adapts `lambda_pop` (by default; set `adapt="alpha"` or `"both"`) per parameter group, leaving your original setting recorded as `base_lambda_pop`. Three modes are implemented:
+Pass an `adaptive_threshold` config (a dataclass or a plain dict) to any of the optimizer classes. The controller adapts `lambda_pop` (by default; set `adapt="alpha"` or `"both"`) per parameter group, leaving your original setting recorded as `base_lambda_pop`. Three modes are implemented:
 
 - **`target_mean_gate`** — keep the average gate value near a target. Robust and general.
 - **`target_active_fraction`** — keep a target fraction of coordinates "active" (`q >= active_gate_threshold`), via a closed-form quantile solve. More interpretable: "let roughly 20% of coordinates through strongly".
@@ -237,49 +264,57 @@ Inspect or reset the live state with `optimizer.get_threshold_state()` and `opti
 ## Exact and cheap variance estimation
 
 The SNR gate compares `m_hat**2` against an estimate of the variance of the **minibatch
-mean gradient**, `s`. `SNRAdamW` maintains a cheap streaming EMA of `s` internally, but
-you can supply a better per-step estimate through the `grad_variances` hook:
+mean gradient**, `s`. Every gated optimizer maintains a cheap streaming EMA of `s`
+internally, but you can supply a better per-step estimate through the `grad_variances`
+hook:
 
 ```python
 optimizer.step(grad_variances={param: s_tensor})
 ```
 
 When supplied for a parameter, `s_tensor` replaces the EMA in the gate for that step
-(the internal EMA is still updated for continuity). The `snr_grad.variance` module
-provides interchangeable backends that produce these dictionaries, all on the same scale
-as the internal `s_hat` (unbiased per-example gradient variance divided by batch size,
-matching `per_sample_variance_term`).
+(the internal EMA is still updated for continuity). The hook applies to parameters whose
+moments live in the coordinate basis (every parameter of `SNRAdamW`, `MARSSNRAdamW` and
+`SNRMuon`, and the 1-D parameters of the two matrix classes); other entries raise
+`ValueError`. The `snr_grad.variance` module provides interchangeable backends that
+produce these dictionaries, all on the same scale as the internal `s_hat` (unbiased
+per-example gradient variance divided by batch size, matching `per_sample_variance_term`;
+`per_example_variance_from_batch_mean` converts back).
 
-### Exact probe (per-sample gradients)
+Every backend takes the same loss function, `loss_fn(model, batch) -> scalar`, which runs
+the forward pass and returns the loss **averaged over examples**, and the same optional
+`params` (the parameters to estimate; default: all that require a gradient):
 
-`ExactVarianceEstimator` computes the exact diagonal variance using `torch.func`
-per-sample gradients (`grad` + `vmap`). You provide a per-example loss
-`loss_one_sample(params, buffers, sample)` that returns one example's scalar loss; the
-estimator handles `vmap`-ing it over the batch:
+```python
+def loss_fn(model, batch):
+    x, y = batch
+    return ((model(x) - y) ** 2).sum(dim=-1).mean()
+```
+
+### Exact probe (per-example gradients)
+
+`ExactVarianceEstimator` computes the exact diagonal variance from per-example gradients.
+It calls `loss_fn` on batches of one example under `torch.func.vmap`, through
+`torch.func.functional_call`, so `loss_fn` must call the model it is given:
 
 ```python
 from snr_grad import SNRAdamW, ExactVarianceEstimator
-from torch.func import functional_call
-
-def loss_one_sample(params, buffers, sample):
-    x, y = sample
-    pred = functional_call(model, (params, buffers), (x.unsqueeze(0),))
-    return ((pred.squeeze(0) - y) ** 2).sum()   # per-example loss
 
 estimator = ExactVarianceEstimator(chunk_size=16)   # chunk_size trades memory for speed
 
 optimizer.zero_grad(set_to_none=True)
-loss = ((model(x) - y) ** 2).mean()
-loss.backward()
-grad_variances = estimator.estimate(model, loss_one_sample, (x, y))
+loss_fn(model, (x, y)).backward()
+grad_variances = estimator.estimate(model, loss_fn, (x, y))
 optimizer.step(grad_variances=grad_variances)
 ```
 
 `ExactVarianceEstimator` computes in fp32 by default (robust under mixed precision) and
-casts the result back to each parameter's dtype. Use `include_params` / `exclude_params`
-(name substrings) to restrict which parameters are differentiated — exact per-sample
-gradients for large embeddings or output heads can dominate memory. Normalization-layer
-parameters are excluded by default (`exclude_norm=True`).
+casts the result back to each parameter's dtype. Use `params`, or `include_params` /
+`exclude_params` (name substrings), to restrict which parameters are differentiated —
+exact per-example gradients for large embeddings or output heads can dominate memory.
+Normalization-layer parameters are excluded by default (`exclude_norm=True`).
+`per_sample_grad_variances` is the functional core, for code that already has a
+per-example loss in `torch.func` form.
 
 For an exact-every-K-steps cadence, just call `estimate` only when `step % K == 0` and
 pass `grad_variances=None` (or omit it) on the other steps, so the EMA is used in between.
@@ -288,15 +323,12 @@ pass `grad_variances=None` (or omit it) on the other steps, so the EMA is used i
 
 `backward_with_microbatch_variance` splits the minibatch into `K` chunks, runs one
 ordinary backward per chunk, and estimates `s = Var_unbiased(chunk_means) / K` (for
-`K=2` this is `(h_1 - h_2)**2 / 4`). It **owns the backward pass** and leaves the
-full-batch mean gradient in each `param.grad`, so no separate `loss.backward()` is needed:
+`K=2` this is `(h_1 - h_2)**2 / 4`). By default (`write_mean_grad=True`) it **is the
+backward pass**: it leaves the full-batch mean gradient in each `param.grad`, so no
+separate `loss.backward()` is needed:
 
 ```python
 from snr_grad import backward_with_microbatch_variance
-
-def loss_fn(model, sub_batch):
-    x, y = sub_batch
-    return ((model(x) - y) ** 2).mean()
 
 optimizer.zero_grad(set_to_none=True)
 loss, grad_variances = backward_with_microbatch_variance(
@@ -306,9 +338,17 @@ optimizer.step(grad_variances=grad_variances)
 ```
 
 This needs only `K` backward passes instead of per-example gradients, so it scales to
-larger models, but the estimate is noisier (especially at `K=2`). The thin wrapper
-`MicrobatchVarianceEstimator(num_splits=...)` exposes the same `.estimate(model, loss_fn,
-batch)` interface and stores the loss on `.last_loss`.
+larger models, but the estimate is noisier (especially at `K=2`). With
+`write_mean_grad=False` the call is a read-only probe that leaves `.grad` and the RNG as
+they were. `group_ids` keeps correlated rows (one sequence, one document) in the same
+chunk. The thin wrapper `MicrobatchVarianceEstimator(num_splits=..., write_mean_grad=...)`
+exposes the same `.estimate(model, loss_fn, batch, params=...)` interface and stores the
+loss on `.last_loss`. With `num_splits` equal to the batch size (one example per chunk)
+it gives the exact estimator's result, up to rounding.
+
+The pieces are public: `microbatch_gradients(model, loss_fn, batch, num_splits=K)` returns
+the `K` chunk gradients as a read-only probe (the stability sensor's input), and
+`mean_gradient(grads)` and `variance_of_mean(grads)` reduce them.
 
 #### `benchmark_stability_plrf.py` / `benchmark_stability_layers.py` -- Curvature-aware stability sensing
 
@@ -438,9 +478,14 @@ linear) and is orthogonal to decoupled weight decay and schedule-free parameter 
 substituting the AP gradient does not change the update norm -- so existing muP /
 learning-rate / weight-decay **scaling rules of the base GP transfer directly** to DoPr.
 
-`DoPr` is a delegating wrapper, not a `torch.optim.Optimizer` subclass, so attach LR
-schedulers to the **base** optimizer (they enforce `isinstance(opt, Optimizer)`). `DoPr`
-shares the base's `param_groups`, so the scheduler still controls the learning rate it uses:
+`DoPr` is a delegating wrapper, not a `torch.optim.Optimizer` subclass. It and
+`GuardedOptimizer` (below) share one base class, `OptimizerWrapper`, which owns the
+closure, `step`, `zero_grad` and `state_dict` (`{"base": ..., "<wrapper key>": ...}`) and
+forwards every other attribute to the base, so wrappers nest; `unwrap(opt)` returns the
+innermost optimizer. A new wrapper subclasses it and fills in `before_step` /
+`after_step`. Attach LR schedulers to the **base** optimizer (they enforce
+`isinstance(opt, Optimizer)`). `DoPr` shares the base's `param_groups`, so the scheduler
+still controls the learning rate it uses:
 
 ```python
 base = SNRAdamW(model.parameters(), lr=3e-4)
@@ -533,14 +578,14 @@ optimizer map `P` (update `-lr * P g`) and a PSD curvature proxy `H`, the probe 
 ```python
 from snr_grad import (
     ActivationCurvature, GGNCurvature, LowRankCurvature, StabilityProbe,
-    QuadraticStabilitySimulator, collect_microbatch_gradients,
+    QuadraticStabilitySimulator, microbatch_gradients,
 )
 
 # K disjoint, equally sized microbatches at the current parameters; .grad and RNG restored.
 # Keep correlated rows (same sequence / document / duplicate) in one microbatch:
 # spreading them across microbatches makes the probe underestimate the noise.
-grads = collect_microbatch_gradients(model, loss_fn, batch, num_splits=32,
-                                     group_ids=sequence_ids)
+grads = microbatch_gradients(model, loss_fn, batch, num_splits=32,
+                             group_ids=sequence_ids)
 
 curv = GGNCurvature(model, x_heldout, lambda out: mse(out, y_heldout))
 # or, from DoPr-style activation statistics (cheaper, cruder):
@@ -567,11 +612,12 @@ Pieces:
 
 | Component | What it does |
 | --- | --- |
-| `frozen_update_map(opt)` | One-step linear map `P` for SGD, Adam/AdamW, `SNRAdamW` (gated or ungated) and `DoPr`. With `at_gradient=...`, Adam's map is the exact diagonal Jacobian, including the `g^2` dependence of `v`, which matters early in training. The Muon family, rotated, MARS and schedule-free variants return an explicit *unsupported* map, because a diagonal linearization of those updates would be wrong. |
+| `frozen_update_map(opt)` | One-step linear map `P` for SGD, Adam/AdamW, `SNRAdamW` (gated or ungated) and `DoPr`. With `at_gradient=...`, Adam's map is the exact diagonal Jacobian, including the `g^2` dependence of `v`, which matters early in training. A gated optimizer states its own support in `opt.linearization` (`"diagonal"`, `"nonlinear"` or `"none"`): the Muon family, the rotated class and any optimizer with `mars=` or `schedule_free=` set return an explicit *unsupported* map, because a diagonal linearization of those updates would be wrong. |
 | `ExactQuadraticCurvature` | A known dense or diagonal Hessian. Indefinite matrices raise an error unless you choose `psd_projection="clip"`, `"abs"` or `"none"` (the last is flagged `psd=False`). |
 | `ActivationCurvature` | The `I_out kron C_h` per-layer proxy from the uncentered input correlation (`ActivationPreconditioner.covariance_snapshot()` is the new read-only DoPr accessor). Biases and norm parameters are listed as uncovered. |
-| `LowRankCurvature` | The top-r eigenpairs of any proxy, computed by randomized subspace iteration, plus an optional isotropic remainder (deflated Hutchinson). It makes the simulator's per-step curvature cost two thin matrix products. |
-| `GGNCurvature` / `HessianCurvature` | `torch.func` Jacobian-vector and Hessian-vector products on a held-out batch. The Hessian backend may be indefinite and is never used for `D_eff`. |
+| `LowRankCurvature` | The top-r eigenpairs of any proxy, computed by randomized subspace iteration, plus an optional isotropic remainder (deflated Hutchinson). It makes the simulator's per-step curvature cost two thin matrix products, and its `subspace()` (the eigenvectors) is the simulator's default projection. |
+| `GGNCurvature` / `HessianCurvature` | Jacobian-vector and Hessian-vector products on a held-out batch. The Hessian backend may be indefinite and is never used for `D_eff`. |
+| `CurvatureProxy` | The interface all proxies share: `matvec`, `quad`, `bilinear`, `matvec_flat(vec, params=None)`, the list `params` the proxy acts on, and `subspace()`. Every call is counted in `metadata.cost`. A new proxy sets `metadata` and `params` and implements `_matvec` (and `_quad` where cheaper). |
 | `StabilityProbe` | GNS, `R` with a jackknife SE and a log-scale jackknife-t interval (`risk_trace_ci`), bias-corrected `D_eff`, and the local expected loss change. It **abstains** (`insufficient_samples`, `rank_not_resolved`, `indefinite_curvature`) instead of reporting a rank that `K` samples cannot resolve; the plug-in value is always at most `K-1`. `independent=False` disables every `1/B` extrapolation. |
 | `QuadraticStabilitySimulator` | Seeded replay of the real optimizer on `L0 + g0^T d + d^T H d / 2`. The noise is fitted from the probe: Gaussian (`GaussianProbeNoise`, optionally Student-t), or resampled from the observed deviations (`ResampledProbeNoise`, which keeps heavy tails), with optional loss-proportional scaling. It runs Muon and SNR gates exactly, because it calls their real `step`. |
 | `detect_excursions` | The shared, preregistered spike definition (trailing-median baseline, robust MAD threshold plus a relative floor, sustained divergence tracked separately). |
@@ -678,8 +724,8 @@ muon_update_gain()    # 1.2024: the largest Muon step, in units of lr_eff
 - **Detection** (`geometry="auto"`). A parameter is treated in spectral norm when its
   group has `use_muon=True` (Keller Jordan's `MuonWithAuxAdam` and its descendants, so
   one wrapper covers both halves), or when it is 2-D and its group has `ns_steps`
-  (`torch.optim.Muon`) or `muon_ns_steps` (`SNRMuon`, which steps conv kernels per
-  coordinate). Keller's single-device `Muon` has neither key; pass
+  (`torch.optim.Muon`, and `SNRMuon`, which steps conv kernels per coordinate).
+  Keller's single-device `Muon` has neither key; pass
   `geometry="spectral"` for it. `geometry="spectral"` or `"coordinate"` overrides the
   detection.
 - **Shapes.** As in Keller's Muon, a 3-D parameter is a stack of matrices, each capped
@@ -717,7 +763,7 @@ Scope: optimizers whose parameters hold the iterate.
   `SNRAdamW`, `MARSSNRAdamW`, and `DoPr` around one of these.
 - In spectral norm: `torch.optim.Muon`, `MuonWithAuxAdam`-style optimizers, and the 2-D
   parameters of `SNRMuon`.
-- Not meaningful for the schedule-free optimizers, whose parameters hold an
+- Not meaningful with `schedule_free=` set, because the parameters then hold an
   interpolation.
 
 Like `DoPr`, `GuardedOptimizer` is not a `torch.optim.Optimizer` subclass, so attach
@@ -726,14 +772,14 @@ optimizers are not supported.
 
 ## Experimental extensions
 
-This repo includes several experimental optimizers that extend SNR gating to matrix-aware update strategies for 2D weight parameters. Non-2D parameters (biases, norms, vectors) fall back to standard SNR-gated AdamW-style updates in all variants.
+The four classes besides `SNRAdamW` extend SNR gating to matrix-aware update strategies for 2D weight parameters. Non-2D parameters (biases, norms, vectors) use the standard SNR-gated AdamW update in all of them. The optional stages (Grokfast, MARS, schedule-free, freezing, adaptive thresholds) are options of every class, not separate classes.
 
 ### `SNRMuon` -- SNR-gated Muon orthogonalization
 
 Combines SNR gating with Muon-style Newton-Schulz orthogonalization for 2D parameters:
 
-- `muon_mode="post"` (default): `q * Ortho(update)` -- gate the orthogonalized update
-- `muon_mode="pre"`: `Ortho(q * update)` -- orthogonalize the gated update
+- `gate_placement="after_ns"` (default): `q * Ortho(update)` -- gate the orthogonalized update
+- `gate_placement="before_ns"`: `Ortho(q * update)` -- orthogonalize the gated update
 
 ```python
 from snr_grad import SNRMuon
@@ -742,8 +788,8 @@ optimizer = SNRMuon(
     model.parameters(),
     lr=3e-4,
     gate="snr",
-    muon_mode="post",
-    muon_ns_steps=5,
+    gate_placement="after_ns",
+    ns_steps=5,
 )
 ```
 
@@ -767,12 +813,12 @@ optimizer = RotatedSNRAdamW(
 
 ### `SpectralSNRMuon` -- SVD-basis SNR gating
 
-Applies SNR gating in the singular value decomposition (SVD) basis of the momentum matrix. Two modes control the granularity of gating, and two variants control how the gated coefficients are used:
+Applies SNR gating in the singular value decomposition (SVD) basis of a momentum matrix. Two options control what is gated and how the gated coefficients are used:
 
 | Parameter | Options | Description |
 |-----------|---------|-------------|
-| `mode` | `"diag"` / `"full"` | Gate per singular value, or gate the full spectral coefficient matrix |
-| `variant` | `"adam_spectral_gate"` / `"muon_spectral_gate"` | Include Adam-style v_hat normalisation, or use raw gated coefficients |
+| `coefficients` | `"diagonal"` / `"full"` | Gate per singular value, or gate the full spectral coefficient matrix |
+| `singular_values` | `"adam"` / `"gate"` | Normalise the gated coefficients Adam-style by `sqrt(v_hat)`, or use the gate itself as the singular values |
 
 ```python
 from snr_grad import SpectralSNRMuon
@@ -781,27 +827,27 @@ optimizer = SpectralSNRMuon(
     model.parameters(),
     lr=1e-3,
     gate="snr",
-    mode="diag",                    # "diag" or "full"
-    variant="adam_spectral_gate",   # "adam_spectral_gate" or "muon_spectral_gate"
+    coefficients="diagonal",   # "diagonal" or "full"
+    singular_values="adam",    # "adam" or "gate"
 )
 ```
 
 ### Grokfast integration -- Slow-gradient pre-amplification
 
-We have integrated **Grokfast** (a technique that tracks and amplifies slow-varying components of the gradients to accelerate generalization and grokking) into all four optimizer classes: `SNRAdamW`, `SNRMuon`, `RotatedSNRAdamW`, and `SpectralSNRMuon`.
+**Grokfast** tracks and amplifies slow-varying components of the gradients to accelerate generalization and grokking. It is an option of every class.
 
 Grokfast operates via a **Pre-Gate Amplification** strategy: the slow-gradient moving average is computed and added to the gradient *before* the moments and SNR gates are calculated. This helps push parameters out of sharp local minima towards flat, broad valleys that generalize better.
 
-To enable Grokfast slow-gradient amplification, pass `grokfast_alpha` and `grokfast_lamb` when initializing any of the optimizers:
-
 ```python
-from snr_grad import SNRAdamW
+from snr_grad import GrokfastConfig, SNRAdamW
 
 optimizer = SNRAdamW(
     model.parameters(),
     lr=1e-3,
-    grokfast_alpha=0.98,  # EMA decay factor for slow-gradient tracking
-    grokfast_lamb=2.0,    # slow-gradient amplification strength
+    grokfast=GrokfastConfig(
+        alpha=0.98,  # EMA decay factor for slow-gradient tracking
+        lamb=2.0,    # slow-gradient amplification strength
+    ),
 )
 ```
 
@@ -811,55 +857,56 @@ Based on rigorous regime sweeps on high-dimensional sparse regression, Grokfast 
 
 1. **Underdetermined Regime ($n < d$, e.g., small datasets, high noise):**
    - **Do not use standard Grokfast.** In underdetermined settings, spurious correlations create persistent, static noise-fitting gradients. Grokfast will track and *amplify* this persistent noise-fitting component, leading to severe overfitting.
-   - If Grokfast is required, always pair it with the SNR gate (`grokfast_lamb > 0` and `lambda_pop > 0.0`), which acts as an adaptive filter to block the noise-amplifying updates.
+   - If Grokfast is required, always pair it with the SNR gate (`GrokfastConfig(lamb > 0)` and `lambda_pop > 0.0`), which acts as an adaptive filter to block the noise-amplifying updates.
 2. **Overdetermined Regime ($n > d$, e.g., large clean datasets):**
    - **Highly Recommended.** When training data is abundant, the true signals have consistent, slow-moving gradients while noise cancels out. Grokfast excels in this well-determined regime, dramatically accelerating signal learning and slashing test MSE.
 
-### `MARSSNRAdamW` -- MARS Variance-Reduced SNR Optimizer
+### MARS -- Variance-reduced SNR gating (`mars=MARSConfig()`, or `MARSSNRAdamW`)
 
-Combines **ByteDance's MARS (Make Variance Reduction Shine, ICML 2025)** variance-reduction technique with SNR population-risk gating. It tracks historical gradient differences to construct a variance-reduced gradient direction, L2-clips it to prevent optimization spikes under heavy noise, and filters residual noise via the SNR gate.
+Combines **ByteDance's MARS (Make Variance Reduction Shine, ICML 2025)** variance-reduction technique with SNR population-risk gating. It tracks historical gradient differences to construct a variance-reduced gradient direction, L2-clips it to prevent optimization spikes under heavy noise, and filters residual noise via the SNR gate. `MARSSNRAdamW` is `SNRAdamW` with `mars=MARSConfig()` as its default; the option works on every class.
 
-Additionally, this optimizer features:
-1. **Configurable 1D Fallback (`optimize_1d`)**: Controls whether 1D parameters (biases, layer norm gains, embedding parameters) are optimized via MARS variance reduction or fall back to standard `SNRAdamW`.
-2. **Optional Caution (`caution`)**: Integrates the "caution" mechanism (from Cautious Optimizers, arXiv:2411.16085). Update coordinates whose sign disagrees with the current raw gradient are zeroed, and the remaining coordinates are scaled by the inverse of the fraction kept. The mask applies to the update only; the stored momentum is unchanged. It applies to parameters that use the MARS correction.
-3. **Optional centered denominator (`denominator="centered"`)**: Divides by the variance of `c_t` around its moving mean instead of its raw second moment. See [Centered Adam](#centered-adam-and-independent-variance-probes).
+`MARSConfig` fields:
+1. **`gamma`** (0.025) and **`clip`** (1.0, or `None`): the STORM correction scale and the L2 clipping threshold for the corrected gradient.
+2. **`apply_to_1d`** (`False`): whether 1D parameters (biases, layer norm gains) also get the MARS correction or use the plain gradient.
+3. **`caution`** (`False`): the "caution" mechanism (from Cautious Optimizers, arXiv:2411.16085). Update coordinates whose sign disagrees with the current raw gradient are zeroed, and the remaining coordinates are scaled by the inverse of the fraction kept. The mask applies to the update only; the stored momentum is unchanged. It applies to parameters that use the MARS correction, and only in the per-coordinate classes (`SNRAdamW`, `MARSSNRAdamW`); the matrix classes reject it.
+
+`denominator="centered"` divides by the variance of `c_t` around its moving mean instead of its raw second moment. See [Centered Adam](#centered-adam-and-independent-variance-probes).
 
 ```python
-from snr_grad import MARSSNRAdamW
+from snr_grad import MARSConfig, MARSSNRAdamW
 
 optimizer = MARSSNRAdamW(
     model.parameters(),
     lr=1e-3,
     weight_decay=0.01,
     gate="snr",             # "snr", "soft", or "hard"
-    gamma=0.025,            # STORM variance reduction scaling factor
-    mars_clip=1.0,          # L2 norm clipping threshold for corrected gradient (optional)
-    optimize_1d=False,      # fallback 1D params to standard SNRAdamW
-    caution=True,           # mask update coordinates that disagree with the gradient
+    mars=MARSConfig(
+        gamma=0.025,        # STORM variance reduction scaling factor
+        clip=1.0,           # L2 norm clipping threshold for corrected gradient (optional)
+        apply_to_1d=False,  # 1D params use the plain gradient
+        caution=True,       # mask update coordinates that disagree with the gradient
+    ),
 )
 ```
 
 ### ScheduleFree integration -- Iterate averaging without LR schedules
 
-We provide ScheduleFree (Defazio et al., [arXiv:2405.15682](https://arxiv.org/abs/2405.15682)) variants of all four optimizer classes:
+`schedule_free=ScheduleFreeConfig(...)` turns any class into its ScheduleFree (Defazio et al., [arXiv:2405.15682](https://arxiv.org/abs/2405.15682)) variant.
 
-- `SNRScheduleFreeAdamW`
-- `SNRScheduleFreeMuon`
-- `RotatedSNRScheduleFreeAdamW`
-- `SpectralSNRScheduleFreeMuon`
-
-ScheduleFree replaces the need for LR schedules (warmup/cosine/linear) with built-in Polyak-Ruppert iterate averaging. The model parameters hold the gradient-evaluation point `y = (1 - sf_beta) * z + sf_beta * x` during training; the averaged iterate `x` (used at inference) is reconstructed on demand. The SNR gate is computed exactly as before and filters the per-step Adam-normalized gradient that drives the base sequence `z`. Adam's first moment `m_hat` is used *only* to compute the gate -- it does not appear in the update direction, because ScheduleFree's `y`-interpolation already provides the momentum role.
+ScheduleFree replaces the need for LR schedules (warmup/cosine/linear) with built-in Polyak-Ruppert iterate averaging. The model parameters hold the gradient-evaluation point `y = (1 - beta) * z + beta * x` during training; the averaged iterate `x` (used at inference) is reconstructed on demand. The SNR gate is computed exactly as before and filters the per-step Adam-normalized gradient that drives the base sequence `z`. Adam's first moment `m_hat` is used *only* to compute the gate -- it does not appear in the update direction, because ScheduleFree's `y`-interpolation already provides the momentum role.
 
 ```python
-from snr_grad import SNRScheduleFreeAdamW
+from snr_grad import ScheduleFreeConfig, SNRAdamW
 
-optimizer = SNRScheduleFreeAdamW(
+optimizer = SNRAdamW(
     model.parameters(),
     lr=3e-4,
-    sf_beta=0.9,             # y-interpolation factor (Polyak averaging strength)
-    sf_warmup_steps=500,     # optional linear warmup of effective lr (0 disables)
-    sf_lr_power=2.0,         # weight_t = lr_max ** sf_lr_power (Defazio default)
     weight_decay=0.01,
+    schedule_free=ScheduleFreeConfig(
+        beta=0.9,            # y-interpolation factor (Polyak averaging strength)
+        warmup_steps=500,    # optional linear warmup of effective lr (0 disables)
+        lr_power=2.0,        # weight_t = lr_max ** lr_power (Defazio default)
+    ),
 )
 
 # Training loop
@@ -880,9 +927,10 @@ optimizer.train()
 model.train()
 ```
 
-Calling `.step()` while in eval mode raises an explicit error. `optimizer.eval()` and `optimizer.train()` are idempotent and survive `state_dict()` / `load_state_dict()` roundtrips.
+Calling `.step()` while in eval mode raises an explicit error. `optimizer.eval()` and `optimizer.train()` are idempotent, are no-ops for groups without `schedule_free=`, and survive `state_dict()` / `load_state_dict()` roundtrips.
 
-Defaults follow the ScheduleFree paper: `sf_beta=0.9`, `sf_warmup_steps=0`, `sf_lr_power=2.0`, `sf_r=0.0`. Decoupled weight decay is applied through `y` (Defazio's choice). The Grokfast slow-gradient amplification described above composes with the ScheduleFree variants -- pass `grokfast_alpha` and `grokfast_lamb` as usual.
+Defaults follow the ScheduleFree paper: `beta=0.9`, `warmup_steps=0`, `lr_power=2.0`, `r=0.0`. Decoupled weight decay is applied through `y` (Defazio's choice). Grokfast and MARS compose with it.
+
 ### When to use which optimizer
 
 Benchmarks on synthetic low-rank matrix recovery with anisotropic inputs reveal clear regimes where each method excels:
@@ -1083,13 +1131,13 @@ Sparse linear regression (d=200, k=5 signal features, n=100 training samples, hi
 
 ### `benchmark_muon.py` -- SNRMuon hybrid evaluation
 
-Two-layer linear network so 2D weight matrices trigger Muon's Newton-Schulz orthogonalization path. Compares SNRMuon (post/pre modes), SNRAdamW, and AdamW.
+Two-layer linear network so 2D weight matrices trigger Muon's Newton-Schulz orthogonalization path. Compares SNRMuon (gate after and before Newton-Schulz), SNRAdamW, and AdamW.
 
 **Output:** `benchmarks/benchmark_muon_*.png`
 
 ### `benchmark_spectral.py` -- Spectral & rotated optimizer evaluation
 
-Same two-layer sparse regression task, comparing RotatedSNRAdamW, SpectralSNRMuon (diag/full, adam/muon variants), SNRAdamW, and AdamW. Includes a per-seed heatmap showing improvement ratios vs AdamW.
+Same two-layer sparse regression task, comparing RotatedSNRAdamW, SpectralSNRMuon (diagonal/full coefficients, Adam-normalised or gate singular values), SNRAdamW, and AdamW. Includes a per-seed heatmap showing improvement ratios vs AdamW.
 
 **Output:** `benchmarks/benchmark_spectral_*.png`
 
@@ -1161,30 +1209,47 @@ The takeaway: tie the target to expected signal density, prefer a **cap + SNR fl
 
 ## Diagnostics
 
-Enable `track_stats=True` to inspect gate behaviour after each step (disabled by default to avoid potential device-sync overhead):
+Enable `track_stats=True` (any class) to inspect gate behaviour after each step (disabled by default to avoid potential device-sync overhead):
 
 ```python
-stats = optimizer.last_stats  # SNRAdamWStats or None
+stats = optimizer.last_stats  # GateStats or None
 if stats:
     print(f"mean gate: {stats.mean_gate:.4f}")
     print(f"gate range: [{stats.min_gate:.4f}, {stats.max_gate:.4f}]")
     print(f"mean s_hat: {stats.mean_s_hat:.6f}")
     print(f"mean m^2: {stats.mean_m2:.6f}")
+    print(f"frozen: {stats.parameters_frozen} params, {stats.elements_frozen} elements")
 ```
+
+Every gated optimizer also gives a read-only view of its state:
+
+- `optimizer.inspect(p)` returns a `Moments` view of one parameter (`step`, `beta1`, `beta2`,
+  `eps`, `basis` (`"coordinate"`, `"rotated"` or `"spectral"`), `m_hat`, `s_hat`,
+  `denom_sq()`, `update_ratio()`, ...). `snr_grad.moments(optimizer, p)` gives the same
+  view for `torch.optim.Adam` / `AdamW` (including AMSGrad) and through any wrapper.
+- `optimizer.gate_for(p, variance=None, *, gate=None)` recomputes the gate a parameter
+  would get, from its stored state or from a supplied variance, without changing anything.
+- `optimizer.linearization` says whether the stability tools can linearize the update
+  (`"diagonal"`, `"nonlinear"` or `"none"`).
 
 ## API reference
 
-### `SNRAdamW(params, **kwargs)`
+### Optimizer classes
+
+`SNRAdamW`, `MARSSNRAdamW`, `SNRMuon`, `RotatedSNRAdamW` and `SpectralSNRMuon` all take
+`(params, lr=1e-3, *, ...)` with the shared options below, plus their own geometry
+options. All share one step (`GatedOptimizer`), so per-group overrides of any option are
+validated the same way.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `lr` | `float` | `1e-3` | Learning rate |
-| `betas` | `tuple[float, float]` | `(0.9, 0.999)` | Adam moment coefficients |
+| `betas` | `tuple[float, float]` | `(0.9, 0.999)`; `(0.9, 0.95)` for the rotated and spectral classes | Adam moment coefficients |
 | `rho` | `float` | `0.99` | EMA coefficient for gradient variance |
 | `eps` | `float` | `1e-8` | Adam denominator epsilon |
 | `gate_eps` | `float` | `1e-12` | Gate denominator epsilon |
 | `weight_decay` | `float` | `0.0` | Decoupled weight decay |
-| `gate` | `"soft" \| "snr" \| "hard" \| "none"` | `"snr"` | Gate type (see Gate types) |
+| `gate` | `"soft" \| "snr" \| "hard" \| "none"` | `"snr"`; `"soft"` for the rotated and spectral classes | Gate type (see Gate types) |
 | `denominator` | `"adam" \| "centered"` | `"adam"` | Scaling statistic for the update |
 | `centered_warmup` | `int` | `50` | Uncentered startup steps per centered parameter |
 | `lambda_pop` | `float` | `1.0` | Population-risk scaling factor |
@@ -1192,16 +1257,44 @@ if stats:
 | `batch_size` | `int \| None` | `None` | Required when `alpha="finite"` |
 | `dataset_size` | `int \| None` | `None` | Required when `alpha="finite"` |
 | `maximize` | `bool` | `False` | Maximize the objective instead of minimizing |
-| `track_stats` | `bool` | `False` | Collect per-step gate diagnostics |
+| `track_stats` | `bool` | `False` | Collect per-step gate diagnostics (`last_stats`) |
+| `freeze` | `FreezeConfig \| dict \| None` | `None` | Freeze long-gated parameters (see Freezing) |
+| `grokfast` | `GrokfastConfig \| dict \| None` | `None` | Slow-gradient amplification |
+| `mars` | `MARSConfig \| dict \| None` | `None`; `MARSConfig()` for `MARSSNRAdamW` | MARS variance reduction |
+| `schedule_free` | `ScheduleFreeConfig \| dict \| None` | `None` | Schedule-free iterate averaging |
 | `adaptive_threshold` | `AdaptiveThresholdConfig \| dict \| None` | `None` | Self-tune `lambda_pop`/`alpha` to hold a target gate behaviour (see Adaptive thresholding) |
+
+Geometry options:
+
+| Class | Parameter | Default | Description |
+|-------|-----------|---------|-------------|
+| `SNRMuon` | `ns_steps` | `5` | Newton-Schulz iterations |
+| `SNRMuon` | `gate_placement` | `"after_ns"` | Gate the orthogonalized update, or orthogonalize the gated one (`"before_ns"`) |
+| `RotatedSNRAdamW` | `basis_beta` | `0.95` | EMA for the left/right covariance |
+| `RotatedSNRAdamW` | `basis_update_interval` | `50` | Steps between eigenbasis updates |
+| `RotatedSNRAdamW` | `basis_statistic` | `"second_moment"` | `"covariance"` fits the axes to centered residuals |
+| `SpectralSNRMuon` | `momentum` | `0.9` | Momentum of the matrix whose SVD gives the basis |
+| `SpectralSNRMuon` | `singular_values` | `"adam"` | `"adam"` or `"gate"` (see SpectralSNRMuon) |
+| `SpectralSNRMuon` | `coefficients` | `"diagonal"` | `"diagonal"` or `"full"` |
+
+Methods beyond `torch.optim.Optimizer`: `inspect(p)`, `gate_for(p, variance=None, *, gate=None)`,
+`linearization`, `count_frozen()`, `get_threshold_state()`, `reset_threshold_state()`,
+and `train()` / `eval()` for schedule-free groups.
+
+### Option configs
+
+- **`FreezeConfig(threshold=0.05, patience=200, recheck_interval=1000, beta=0.99)`**
+- **`GrokfastConfig(alpha=0.98, lamb=2.0)`**
+- **`MARSConfig(gamma=0.025, clip=1.0, apply_to_1d=False, caution=False)`**
+- **`ScheduleFreeConfig(beta=0.9, warmup_steps=0, lr_power=2.0, r=0.0)`**
 
 ### `AdaptiveThresholdConfig(**kwargs)`
 
-Controls adaptive thresholding for `SNRAdamW` and `MARSSNRAdamW`. Key fields:
+Controls adaptive thresholding for any optimizer class. Key fields:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `mode` | `"off" \| "target_mean_gate" \| "target_active_fraction" \| "quantile_threshold" \| "shock_then_sparsify"` | `"off"` | Control target |
+| `mode` | `"off" \| "target_mean_gate" \| "target_active_fraction" \| "shock_then_sparsify"` | `"off"` | Control target |
 | `adapt` | `"lambda_pop" \| "alpha" \| "both"` | `"lambda_pop"` | Which threshold to move |
 | `target_mean_gate` | `float` | `0.2` | Target average gate value |
 | `target_active_fraction` | `float` | `0.2` | Target fraction with `q >= active_gate_threshold` |
@@ -1224,21 +1317,6 @@ Controls adaptive thresholding for `SNRAdamW` and `MARSSNRAdamW`. Key fields:
 
 Use `opt.get_threshold_state()` to read the live thresholds and EMAs and `opt.reset_threshold_state()` to restore the base thresholds.
 
-### `MARSSNRAdamW(params, **kwargs)`
-
-Extends `SNRAdamW` with MARS STORM variance reduction and Cautious updating.
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `gamma` | `float` | `0.025` | STORM corrected gradient difference scale |
-| `mars_clip` | `float \| None` | `1.0` | Corrected gradient L2 clipping norm |
-| `optimize_1d` | `bool` | `False` | Enable/disable MARS on 1D parameters |
-| `caution` | `bool` | `False` | Mask update coordinates whose sign disagrees with the current gradient (MARS-corrected parameters only) |
-| `denominator` | `"adam" \| "centered"` | `"adam"` | Scaling statistic; `"centered"` uses the variance of `c_t` |
-| `centered_warmup` | `int` | `50` | Uncentered startup steps per centered parameter |
-
-Inherits all other parameters from `SNRAdamW`.
-
 ### Helper functions
 
 - **`resolve_alpha(alpha, *, batch_size, dataset_size)`** -- Resolve an alpha spec to a float.
@@ -1260,10 +1338,15 @@ See [Adam memory guard](#adam-memory-guard----preventing-preconditioner-memory-s
 
 See [Exact and cheap variance estimation](#exact-and-cheap-variance-estimation) for usage.
 
-- **`ExactVarianceEstimator(*, chunk_size, include_params, exclude_params, exclude_norm, dtype)`** -- Exact per-sample-gradient variance backend; `.estimate(model, loss_one_sample, batch)`.
-- **`MicrobatchVarianceEstimator(num_splits, *, accumulate_full_grad, loss_reduction)`** -- Cheap split-batch backend; owns the backward pass.
-- **`backward_with_microbatch_variance(model, loss_fn, batch, *, num_splits, ...)`** -- Functional split-batch estimator returning `(loss, grad_variances)`.
-- **`per_sample_grad_variances(model, loss_one_sample_fn, batch, *, params, buffers, chunk_size)`** -- Low-level exact per-sample variance via `torch.func`.
+Every estimator takes `loss_fn(model, batch) -> scalar loss averaged over examples` and an optional `params`.
+
+- **`ExactVarianceEstimator(*, chunk_size, include_params, exclude_params, exclude_norm, dtype)`** -- Exact per-example-gradient variance backend; `.estimate(model, loss_fn, batch, params=None)`.
+- **`MicrobatchVarianceEstimator(num_splits, *, write_mean_grad=True)`** -- Cheap split-batch backend; owns the backward pass unless `write_mean_grad=False`.
+- **`backward_with_microbatch_variance(model, loss_fn, batch, *, num_splits=2, params, group_ids, write_mean_grad=True)`** -- Functional split-batch estimator returning `(loss, grad_variances)`.
+- **`microbatch_gradients(model, loss_fn, batch, *, num_splits, params, group_ids, preserve_rng, equal_splits)`** -- `K` chunk mean gradients as a read-only probe.
+- **`mean_gradient(grads)`**, **`variance_of_mean(grads)`** -- Reducers over a list of chunk gradients.
+- **`per_example_variance_from_batch_mean(s, batch_size)`** -- Converts the `grad_variances` scale to the per-example scale.
+- **`per_sample_grad_variances(model, loss_one_sample_fn, batch, *, params, buffers, chunk_size)`** -- Low-level exact per-example variance via `torch.func`, for a loss already written as `loss(params, buffers, example)`.
 - **`compare_gate_with_external_variance(optimizer, grad_variances)`** -- Diagnostic: how an external variance estimate would change the gate.
 
 ## Scope
