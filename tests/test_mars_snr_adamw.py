@@ -87,6 +87,27 @@ class TestMARSSNRAdamWStep:
         _do_step(model, target, opt)
         assert not torch.equal(model.weight.data, w_before)
 
+    def test_caution_masks_the_update_and_keeps_the_momentum(self):
+        # Cautious optimizers (arXiv:2411.16085) mask the update; the stored momentum
+        # must stay the plain moving average of the corrected gradient.
+        torch.manual_seed(3)
+        grads = torch.randn(5, 4, 3, dtype=torch.float64)
+        params = [nn.Parameter(torch.zeros(4, 3, dtype=torch.float64)) for _ in range(2)]
+        settings = dict(lr=1e-2, gate="snr", gamma=0.2, mars_clip=None)
+        plain = MARSSNRAdamW([params[0]], caution=False, **settings)
+        cautious = MARSSNRAdamW([params[1]], caution=True, **settings)
+        for grad in grads:
+            before = [p.detach().clone() for p in params]
+            for p in params:
+                p.grad = grad.clone()
+            plain.step()
+            cautious.step()
+            exp_avg = cautious.state[params[1]]["exp_avg"]
+            torch.testing.assert_close(exp_avg, plain.state[params[0]]["exp_avg"], rtol=0, atol=0)
+            mask = (exp_avg * grad > 0).to(grad.dtype)
+            mask /= mask.mean().clamp(min=1e-3)
+            torch.testing.assert_close(before[1] - params[1], (before[0] - params[0]) * mask)
+
     def test_optimize_1d_flag_behaves_correctly(self):
         # We verify optimize_1d=True and False both run and update bias
         for optimize_1d in (False, True):

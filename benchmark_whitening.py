@@ -16,7 +16,13 @@ from benchmark_variance_estimators import Config, DRIFT_PRESET, SWITCH_PRESET, m
 from snr_grad import SNRAdamW
 
 
-def regression(task, seeds, rates, dev_seeds):
+def regression(task, seeds, rates, dev_seeds, record_curves=False):
+    """Select each arm's rate on dev seeds and score it on the rest.
+
+    With record_curves, each result also holds the held-out mean excess MSE
+    after every update at the selected rate. Recording does not change the
+    optimization or the scores.
+    """
     moving = task in ("drift", "switch")
     preset = {"drift": DRIFT_PRESET, "switch": SWITCH_PRESET}.get(task, {"n_steps": 5000})
     cfg = Config(task=task, **preset)
@@ -56,7 +62,7 @@ def regression(task, seeds, rates, dev_seeds):
         all_params.append((p, gp, dp))
     opt = SNRAdamW(groups, alpha="online" if moving else "finite", batch_size=cfg.batch_size,
                    dataset_size=cfg.n_train, lambda_pop=cfg.lambda_pop, rho=cfg.rho)
-    scores = []
+    scores, trace = [], []
     for t in range(cfg.n_steps):
         idx = torch.stack([torch.randint(cfg.n_train, (cfg.batch_size,), generator=g) for g in batch_rng])
         x = features[rows, idx]
@@ -79,19 +85,28 @@ def regression(task, seeds, rates, dev_seeds):
                     denom_vars[p] = variance
         opt.step(grad_variances=gate_vars, denominator_variances=denom_vars)
         # Exact population excess MSE under independent standard normal features.
-        if ((task == "drift" and t >= cfg.n_steps - 2 * cfg.drift_period)
-                or (task == "switch" and t >= cfg.switch_step)
-                or (not moving and t == cfg.n_steps - 1)):
-            scores.append(torch.stack([(p.detach() - weights).square().sum(1) for p, _, _ in all_params]))
+        scored = ((task == "drift" and t >= cfg.n_steps - 2 * cfg.drift_period)
+                  or (task == "switch" and t >= cfg.switch_step)
+                  or (not moving and t == cfg.n_steps - 1))
+        if scored or record_curves:
+            error = torch.stack([(p.detach() - weights).square().sum(1) for p, _, _ in all_params])
+            if scored:
+                scores.append(error)
+            if record_curves:
+                trace.append(error)
     by_seed = torch.stack(scores).mean(0).reshape(len(arms), len(rates), len(seeds))
     if not torch.isfinite(by_seed).all():
         raise ValueError(f"Non-finite results on {task}")
+    if record_curves:
+        trace = torch.stack(trace).reshape(cfg.n_steps, len(arms), len(rates), len(seeds))
     results = {}
-    for (name, *_), losses in zip(arms, by_seed):
+    for index, ((name, *_), losses) in enumerate(zip(arms, by_seed)):
         best = int(losses[:, :dev_seeds].mean(1).argmin())
         held = losses[best, dev_seeds:]
         results[name] = dict(lr=rates[best], mean=float(held.mean()), heldout=held.tolist(),
                              dev_by_lr=losses[:, :dev_seeds].mean(1).tolist())
+        if record_curves:
+            results[name]["curve"] = trace[:, index, best, dev_seeds:].mean(1).tolist()
     return dict(task=task, steps=cfg.n_steps, rates=rates, dev_seeds=seeds[:dev_seeds],
                 eval_seeds=seeds[dev_seeds:], results=results)
 

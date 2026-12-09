@@ -88,6 +88,12 @@ gradient can produce a large step. `eps` is added **after** the square root.
 Compared with the original gated optimizer, centering uses one extra
 parameter-shaped buffer. Centered moments use fp32 for fp16/bfloat16 leaves.
 
+![Mean step against gradient SNR for Adam and centered denominators](benchmarks/whitening/centered_mechanism.png)
+
+On synthetic gradients with a known mean and noise level, Adam's mean step stays
+below 1 while the centered step grows with the coordinate's SNR (panel A). Panel
+B shows the jump at the end of `centered_warmup`.
+
 The existing `grad_variances` argument supplies the gate. The new
 `denominator_variances` argument supplies centered scaling after warmup. Each
 accepts the same parameter-to-variance mapping on the **minibatch mean** scale
@@ -105,7 +111,21 @@ opt.step(grad_variances=variances, denominator_variances=variances)
 In `RotatedSNRAdamW`, `basis_statistic="covariance"` fits the left/right axes to
 centered gradient residuals. The default `"second_moment"` uses raw gradients.
 The centered basis and the centered Adam denominator are separate experiments.
-[Paired results and reproduction commands](benchmarks/whitening/README.md)
+[Paired results, figures and reproduction commands](benchmarks/whitening/README.md)
+
+`MARSSNRAdamW` and `RotatedSNRAdamW` accept the same `denominator` and
+`centered_warmup` options, but not `denominator_variances`.
+
+- `MARSSNRAdamW` centers the corrected gradient `c_t`, which is also what its
+  momentum and gate see. Parameters that skip the MARS correction
+  (`optimize_1d=False`) center the raw gradient.
+- `RotatedSNRAdamW` fits the mean and variance of 2-D parameters in its rotated
+  basis. At each basis change the mean is rotated exactly, and the variance is
+  rotated by the squared rotation, the approximation SOAP uses for the second
+  moment. Other parameters use the `SNRAdamW` centered update. The centered
+  denominator can be combined with either `basis_statistic`.
+
+The repository has no benchmark results for these two combinations yet.
 
 ## Finite-dataset correction
 
@@ -743,6 +763,8 @@ optimizer = RotatedSNRAdamW(
 )
 ```
 
+`denominator="centered"` replaces the rotated second moment with a centered variance fitted in the same basis (see [Centered Adam](#centered-adam-and-independent-variance-probes)).
+
 ### `SpectralSNRMuon` -- SVD-basis SNR gating
 
 Applies SNR gating in the singular value decomposition (SVD) basis of the momentum matrix. Two modes control the granularity of gating, and two variants control how the gated coefficients are used:
@@ -799,7 +821,8 @@ Combines **ByteDance's MARS (Make Variance Reduction Shine, ICML 2025)** varianc
 
 Additionally, this optimizer features:
 1. **Configurable 1D Fallback (`optimize_1d`)**: Controls whether 1D parameters (biases, layer norm gains, embedding parameters) are optimized via MARS variance reduction or fall back to standard `SNRAdamW`.
-2. **Optional Caution (`caution`)**: Integrates the "caution" mechanism (from Cautious Optimizers, arXiv:2411.16085) to sign-mask momentum updates based on alignment with the current gradient direction.
+2. **Optional Caution (`caution`)**: Integrates the "caution" mechanism (from Cautious Optimizers, arXiv:2411.16085). Update coordinates whose sign disagrees with the current raw gradient are zeroed, and the remaining coordinates are scaled by the inverse of the fraction kept. The mask applies to the update only; the stored momentum is unchanged. It applies to parameters that use the MARS correction.
+3. **Optional centered denominator (`denominator="centered"`)**: Divides by the variance of `c_t` around its moving mean instead of its raw second moment. See [Centered Adam](#centered-adam-and-independent-variance-probes).
 
 ```python
 from snr_grad import MARSSNRAdamW
@@ -812,7 +835,7 @@ optimizer = MARSSNRAdamW(
     gamma=0.025,            # STORM variance reduction scaling factor
     mars_clip=1.0,          # L2 norm clipping threshold for corrected gradient (optional)
     optimize_1d=False,      # fallback 1D params to standard SNRAdamW
-    caution=True,           # apply cautious sign-alignment masking
+    caution=True,           # mask update coordinates that disagree with the gradient
 )
 ```
 
@@ -869,7 +892,7 @@ Benchmarks on synthetic low-rank matrix recovery with anisotropic inputs reveal 
 | **Axis-aligned sparsity + anisotropic inputs** | `RotatedSNRAdamW` | Eigenbasis rotation compensates for input covariance mismatch; per-coordinate SNR is confused by correlated gradient noise |
 | **Dense signal (randomly rotated)** | `SNRAdamW` | Signal is distributed across all parameters; per-coordinate gating correctly treats all entries as having signal |
 | **General 2D weights, mild overparameterization** | `SpectralSNRMuon (full)` | Full spectral gating captures cross-singular-value interactions |
-| **High-noise, sparse/stochastic optimization** | `MARSSNRAdamW` | STORM variance-reduction reduces optimization variance, while optional Caution speeds up momentum adaptation under noise |
+| **High-noise, sparse/stochastic optimization** | `MARSSNRAdamW` | STORM variance reduction lowers the variance of the update direction; optional Caution drops update coordinates that disagree with the current gradient |
 | **Non-2D parameters** | `SNRAdamW` | All matrix-basis methods fall back to SNRAdamW for 1D params |
 
 The matrix-basis optimizers are **preconditioners**: they add value when there is structured sparsity in the gradient covariance eigenbasis. When signal is uniformly distributed across parameters, standard per-coordinate `SNRAdamW` is preferred.
@@ -1049,6 +1072,7 @@ python benchmark_mars_snr.py  # MARSSNRAdamW & MARS+Caution vs baselines
 python benchmark_adaptive_threshold.py  # Adaptive vs static gate under regime shifts
 python benchmark_stability_plrf.py      # Stability sensors on PLRF spikes (~50 min; --quick)
 python benchmark_stability_layers.py    # Curvature-proxy fidelity + simulator on an MLP
+python plot_whitening.py                # Figures for the centered-whitening ablations
 ```
 
 ### `benchmark.py` -- Core SNR gating evaluation
@@ -1081,7 +1105,7 @@ Metrics tracked: relative Frobenius error, left/right singular subspace alignmen
 
 ### `benchmark_mars_snr.py` -- MARS & Cautious SNR evaluation
 
-Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Demonstrates how the combination of variance reduction, cautious updating, and SNR gating dramatically improves generalization on noisy regression.
+Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Every arm uses the same learning rate (0.1) over five seeds; no rate is tuned per arm. Mean final test MSE, against an irreducible 9: AdamW 45.5, SNRAdamW 32.3, MARSSNRAdamW 30.8, and MARSSNRAdamW with Caution 28.5. Caution gave the lowest test MSE on all five seeds. An earlier version multiplied the stored momentum by the caution mask instead of masking the update; that version gave 34.6, worse than MARSSNRAdamW without Caution.
 
 **Output:** `benchmarks/benchmark_mars_curves.png`, `benchmarks/benchmark_mars_weights.png`, `benchmarks/benchmark_mars_summary.png`
 
@@ -1209,7 +1233,9 @@ Extends `SNRAdamW` with MARS STORM variance reduction and Cautious updating.
 | `gamma` | `float` | `0.025` | STORM corrected gradient difference scale |
 | `mars_clip` | `float \| None` | `1.0` | Corrected gradient L2 clipping norm |
 | `optimize_1d` | `bool` | `False` | Enable/disable MARS on 1D parameters |
-| `caution` | `bool` | `False` | Enable cautious momentum updates |
+| `caution` | `bool` | `False` | Mask update coordinates whose sign disagrees with the current gradient (MARS-corrected parameters only) |
+| `denominator` | `"adam" \| "centered"` | `"adam"` | Scaling statistic; `"centered"` uses the variance of `c_t` |
+| `centered_warmup` | `int` | `50` | Uncentered startup steps per centered parameter |
 
 Inherits all other parameters from `SNRAdamW`.
 

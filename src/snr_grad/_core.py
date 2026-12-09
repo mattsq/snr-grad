@@ -303,6 +303,33 @@ def _freeze_load_state_dict(optimizer: Optimizer, state_dict: dict) -> None:
                         st[name] = value.to(device=p.device, copy=True)
 
 
+def _validate_denominator(param_group: Mapping, defaults: Mapping) -> None:
+    """Check the denominator options of a parameter group, falling back to the defaults."""
+    denominator = param_group.get("denominator", defaults["denominator"])
+    warmup = param_group.get("centered_warmup", defaults["centered_warmup"])
+    if denominator not in {"adam", "centered"}:
+        raise ValueError(f"Unknown denominator: {denominator!r}")
+    if not isinstance(warmup, int) or warmup < 0:
+        raise ValueError("centered_warmup must be a non-negative integer")
+
+
+def _centered_update(x: Tensor, mean: Tensor, variance: Tensor, beta2: float, step: int,
+                     warmup: int) -> Tensor:
+    """Weighted Welford update of ``mean`` and ``variance`` in place on the beta2 window.
+
+    Returns the squared centered denominator, which includes ``mean**2`` while
+    ``step <= warmup``. With matched betas the variance equals ``v_hat - m_hat**2``
+    without catastrophic cancellation.
+    """
+    weight = (1.0 - beta2) / (1.0 - beta2 ** step)
+    residual = x - mean
+    mean.lerp_(x, weight)
+    variance.mul_(1.0 - weight).addcmul_(residual, residual, value=weight * (1.0 - weight))
+    if step <= warmup:
+        return variance + mean.square()
+    return variance
+
+
 def _temporal_denominator_sq(state: Mapping, group: Mapping, step: int) -> Tensor:
     """Bias-normalized internal scaling statistic for centered Adam at this step."""
     variance = state["centered_var"]
@@ -435,12 +462,7 @@ class SNRAdamW(Optimizer):
         self.last_stats: Optional[SNRAdamWStats] = None
 
     def add_param_group(self, param_group: dict) -> None:
-        denominator = param_group.get("denominator", self.defaults["denominator"])
-        warmup = param_group.get("centered_warmup", self.defaults["centered_warmup"])
-        if denominator not in {"adam", "centered"}:
-            raise ValueError(f"Unknown denominator: {denominator!r}")
-        if not isinstance(warmup, int) or warmup < 0:
-            raise ValueError("centered_warmup must be a non-negative integer")
+        _validate_denominator(param_group, self.defaults)
         super().add_param_group(param_group)
 
     def count_frozen(self) -> tuple[int, int]:
@@ -600,13 +622,9 @@ class SNRAdamW(Optimizer):
                 if centered:
                     # Weighted Welford on the beta2 window. With matched betas the
                     # result equals v_hat - m_hat**2 without catastrophic cancellation.
-                    weight = (1.0 - beta2) / bias_correction2
-                    mean = state["centered_mean"]
                     variance = state["centered_var"]
-                    residual = grad - mean
-                    mean.lerp_(grad, weight)
-                    variance.mul_(1.0 - weight).addcmul_(residual, residual, value=weight * (1.0 - weight))
-                    denom_sq = _temporal_denominator_sq(state, group, step_num)
+                    denom_sq = _centered_update(
+                        grad, state["centered_mean"], variance, beta2, step_num, group["centered_warmup"])
                     if (step_num > group["centered_warmup"] and denominator_variances is not None
                             and p in denominator_variances):
                         denom_sq = denominator_variances[p].to(variance)
@@ -879,7 +897,14 @@ class SNRMuon(Optimizer):
 
 
 class RotatedSNRAdamW(Optimizer):
-    """SOAP-style rotated-basis SNRAdamW for 2D parameters (AdamW fallback otherwise)."""
+    """SOAP-style rotated-basis SNRAdamW for 2D parameters (AdamW fallback otherwise).
+
+    ``denominator="centered"`` divides by a centered variance instead of the raw
+    second moment. For 2D parameters the mean and variance live in the rotated
+    basis: at a basis change the mean is rotated exactly and the variance, like
+    the second moment, by the squared rotation. Other parameters use the
+    ``SNRAdamW`` centered update.
+    """
 
     def __init__(
         self,
@@ -904,6 +929,8 @@ class RotatedSNRAdamW(Optimizer):
         freeze_recheck_interval: int = 1000,
         freeze_beta: float = 0.99,
         basis_statistic: Literal["second_moment", "covariance"] = "second_moment",
+        denominator: Literal["adam", "centered"] = "adam",
+        centered_warmup: int = 50,
     ):
         if grokfast_alpha < 0:
             raise ValueError(f"Invalid grokfast_alpha: {grokfast_alpha}")
@@ -919,7 +946,7 @@ class RotatedSNRAdamW(Optimizer):
             grokfast_alpha=grokfast_alpha, grokfast_lamb=grokfast_lamb,
             freeze_low_snr=freeze_low_snr, freeze_threshold=freeze_threshold,
             freeze_patience=freeze_patience, freeze_recheck_interval=freeze_recheck_interval,
-            freeze_beta=freeze_beta,
+            freeze_beta=freeze_beta, denominator=denominator, centered_warmup=centered_warmup,
         )
         super().__init__(params, defaults)
 
@@ -927,6 +954,7 @@ class RotatedSNRAdamW(Optimizer):
         statistic = param_group.get("basis_statistic", self.defaults["basis_statistic"])
         if statistic not in {"second_moment", "covariance"}:
             raise ValueError(f"Unknown basis_statistic: {statistic!r}")
+        _validate_denominator(param_group, self.defaults)
         super().add_param_group(param_group)
 
     def count_frozen(self) -> tuple[int, int]:
@@ -956,6 +984,7 @@ class RotatedSNRAdamW(Optimizer):
             alpha_value = resolve_alpha(group["alpha"])
             grokfast_alpha = group.get("grokfast_alpha", 0.0)
             grokfast_lamb = group.get("grokfast_lamb", 0.0)
+            centered = group.get("denominator", "adam") == "centered"
 
             for p in group["params"]:
                 if p.grad is None:
@@ -965,11 +994,13 @@ class RotatedSNRAdamW(Optimizer):
                     g = -g
                 if g.is_sparse:
                     raise RuntimeError("RotatedSNRAdamW does not support sparse gradients.")
+                if centered and p.ndim != 2 and g.dtype in (torch.float16, torch.bfloat16):
+                    g = g.float()
 
                 st = self.state[p]
                 if grokfast_alpha > 0.0 and grokfast_lamb > 0.0:
                     if "g_slow" not in st:
-                        st["g_slow"] = torch.zeros_like(p, memory_format=torch.preserve_format)
+                        st["g_slow"] = torch.zeros_like(p, dtype=g.dtype, memory_format=torch.preserve_format)
                     g_slow = st["g_slow"]
                     g_slow.mul_(grokfast_alpha).add_(g, alpha=1.0 - grokfast_alpha)
                     g = g + grokfast_lamb * g_slow
@@ -982,13 +1013,15 @@ class RotatedSNRAdamW(Optimizer):
                         st["R_cov"] = torch.eye(i, device=p.device, dtype=torch.float32)
                         st["QL"] = torch.eye(o, device=p.device, dtype=torch.float32)
                         st["QR"] = torch.eye(i, device=p.device, dtype=torch.float32)
-                        st["M_c"] = torch.zeros_like(p, dtype=torch.float32)
-                        st["V_c"] = torch.zeros_like(p, dtype=torch.float32)
-                        st["S_c"] = torch.zeros_like(p, dtype=torch.float32)
+                        names = ["M_c", "S_c"]
+                        names += ["centered_mean_c", "centered_var_c"] if centered else ["V_c"]
+                        for name in names:
+                            st[name] = torch.zeros_like(p, dtype=torch.float32)
                     else:
-                        st["exp_avg"] = torch.zeros_like(p)
-                        st["exp_avg_sq"] = torch.zeros_like(p)
-                        st["exp_grad_var"] = torch.zeros_like(p)
+                        names = ["exp_avg", "exp_grad_var"]
+                        names += ["centered_mean", "centered_var"] if centered else ["exp_avg_sq"]
+                        for name in names:
+                            st[name] = torch.zeros_like(p, dtype=g.dtype)
 
                 st["step"] += 1
                 t = st["step"]
@@ -997,17 +1030,22 @@ class RotatedSNRAdamW(Optimizer):
                     p.add_(p, alpha=-lr * wd)
 
                 if p.ndim != 2:
-                    m, v, s = st["exp_avg"], st["exp_avg_sq"], st["exp_grad_var"]
+                    m, s = st["exp_avg"], st["exp_grad_var"]
                     g_minus_m = g - m
                     s.mul_(rho).addcmul_(g_minus_m, g_minus_m, value=1 - rho)
                     m.mul_(beta1).add_(g, alpha=1 - beta1)
-                    v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
                     m_hat = m / (1 - beta1**t)
-                    v_hat = v / (1 - beta2**t)
+                    if centered:
+                        denom_sq = _centered_update(
+                            g, st["centered_mean"], st["centered_var"], beta2, t, group["centered_warmup"])
+                    else:
+                        v = st["exp_avg_sq"]
+                        v.mul_(beta2).addcmul_(g, g, value=1 - beta2)
+                        denom_sq = v / (1 - beta2**t)
                     s_hat = s / (1 - rho**t)
                     q = compute_gate(m_hat, s_hat, gate=group["gate"], alpha=alpha_value, lambda_pop=group["lambda_pop"], gate_eps=group["gate_eps"])
                     _update_freeze_state(p, st, q, group)
-                    p.add_(q * m_hat / (v_hat.sqrt() + eps), alpha=-lr)
+                    p.add_(q * m_hat / (denom_sq.sqrt() + eps), alpha=-lr)
                     continue
 
                 G = g.float()
@@ -1032,25 +1070,35 @@ class RotatedSNRAdamW(Optimizer):
                     _, QR_new = torch.linalg.eigh(st["R_cov"])
                     A = QL_new.t() @ QL_old
                     B = QR_old.t() @ QR_new
-                    st["M_c"] = A @ st["M_c"] @ B
-                    st["S_c"] = A.square() @ st["S_c"] @ B.square()
-                    st["V_c"] = A.square() @ st["V_c"] @ B.square()
+                    # Means rotate exactly. Variances keep only their diagonal in the new
+                    # basis, approximated by the squared rotation as in SOAP.
+                    for name in ("M_c", "centered_mean_c"):
+                        if name in st:
+                            st[name] = A @ st[name] @ B
+                    for name in ("S_c", "V_c", "centered_var_c"):
+                        if name in st:
+                            st[name] = A.square() @ st[name] @ B.square()
                     st["QL"], st["QR"] = QL_new, QR_new
 
                 QL, QR = st["QL"], st["QR"]
                 Gc = QL.t() @ G @ QR
-                M, V, S = st["M_c"], st["V_c"], st["S_c"]
+                M, S = st["M_c"], st["S_c"]
                 Gc_minus_M = Gc - M
                 S.mul_(rho).addcmul_(Gc_minus_M, Gc_minus_M, value=1 - rho)
                 M.mul_(beta1).add_(Gc, alpha=1 - beta1)
-                V.mul_(beta2).addcmul_(Gc, Gc, value=1 - beta2)
 
                 M_hat = M / (1 - beta1**t)
-                V_hat = V / (1 - beta2**t)
+                if centered:
+                    denom_sq = _centered_update(
+                        Gc, st["centered_mean_c"], st["centered_var_c"], beta2, t, group["centered_warmup"])
+                else:
+                    V = st["V_c"]
+                    V.mul_(beta2).addcmul_(Gc, Gc, value=1 - beta2)
+                    denom_sq = V / (1 - beta2**t)
                 S_hat = S / (1 - rho**t)
                 q = compute_gate(M_hat, S_hat, gate=group["gate"], alpha=alpha_value, lambda_pop=group["lambda_pop"], gate_eps=group["gate_eps"])
                 _update_freeze_state(p, st, q, group)
-                Uc = q * M_hat / (V_hat.sqrt() + eps)
+                Uc = q * M_hat / (denom_sq.sqrt() + eps)
                 update = QL @ Uc @ QR.t()
                 p.add_(update.to(dtype=p.dtype), alpha=-lr)
         _maybe_recheck_freeze(self)
@@ -2062,6 +2110,11 @@ class MARSSNRAdamW(Optimizer):
     """
     MARS (Make Variance Reduction Shine) combined with SNR / population-risk gating.
     Includes optional Cautious updates and configurable 1D fallback.
+
+    ``denominator="centered"`` divides by the variance of the corrected gradient
+    ``c_t`` around its beta2 moving mean instead of its raw second moment, as
+    ``SNRAdamW`` does for the raw gradient. During the first ``centered_warmup``
+    steps the denominator also includes the squared mean.
     """
 
     def __init__(
@@ -2090,6 +2143,8 @@ class MARSSNRAdamW(Optimizer):
         freeze_recheck_interval: int = 1000,
         freeze_beta: float = 0.99,
         adaptive_threshold: AdaptiveThresholdSpec = None,
+        denominator: Literal["adam", "centered"] = "adam",
+        centered_warmup: int = 50,
     ):
         if lr < 0:
             raise ValueError(f"Invalid lr: {lr}")
@@ -2145,12 +2200,18 @@ class MARSSNRAdamW(Optimizer):
             freeze_recheck_interval=freeze_recheck_interval,
             freeze_beta=freeze_beta,
             adaptive_threshold=coerce_adaptive_config(adaptive_threshold),
+            denominator=denominator,
+            centered_warmup=centered_warmup,
         )
         super().__init__(params, defaults)
         # Per-group overrides arrive as raw dicts; normalise them to configs.
         for group in self.param_groups:
             group["adaptive_threshold"] = coerce_adaptive_config(group["adaptive_threshold"])
         self.last_stats: Optional[SNRAdamWStats] = None
+
+    def add_param_group(self, param_group: dict) -> None:
+        _validate_denominator(param_group, self.defaults)
+        super().add_param_group(param_group)
 
     def count_frozen(self) -> tuple[int, int]:
         """Return (parameters_frozen_by_optimizer, total_elements_frozen)."""
@@ -2221,6 +2282,7 @@ class MARSSNRAdamW(Optimizer):
             mars_clip = group["mars_clip"]
             optimize_1d = group["optimize_1d"]
             caution = group["caution"]
+            centered = group.get("denominator", "adam") == "centered"
             maximize = group["maximize"]
             track_stats = group["track_stats"]
 
@@ -2244,6 +2306,8 @@ class MARSSNRAdamW(Optimizer):
                 grad = grad.detach()
                 if maximize:
                     grad = -grad
+                if centered and grad.dtype in (torch.float16, torch.bfloat16):
+                    grad = grad.float()
 
                 is_multidim = p.ndim > 1
                 mars_active = optimize_1d or is_multidim
@@ -2251,78 +2315,68 @@ class MARSSNRAdamW(Optimizer):
                 state: MutableMapping[str, Any] = self.state[p]
                 if "step" not in state:
                     state["step"] = 0
-                    state["exp_avg"] = torch.zeros_like(p, memory_format=torch.preserve_format)
-                    state["exp_avg_sq"] = torch.zeros_like(p, memory_format=torch.preserve_format)
-                    state["exp_grad_var"] = torch.zeros_like(p, memory_format=torch.preserve_format)
-                    if mars_active:
-                        state["last_grad"] = torch.zeros_like(p, memory_format=torch.preserve_format)
+                    names = ["exp_avg", "exp_grad_var"]
+                    names += ["centered_mean", "centered_var"] if centered else ["exp_avg_sq"]
+                    names += ["last_grad"] if mars_active else []
+                    for name in names:
+                        state[name] = torch.zeros_like(p, dtype=grad.dtype, memory_format=torch.preserve_format)
 
                 state["step"] += 1
                 step_num: int = state["step"]
 
                 exp_avg: Tensor = state["exp_avg"]
-                exp_avg_sq: Tensor = state["exp_avg_sq"]
                 exp_grad_var: Tensor = state["exp_grad_var"]
 
-                # 1D Fallback strategy
-                if not mars_active:
-                    # Run standard SNRAdamW update using raw `grad`
-                    grad_minus_m_prev = grad - exp_avg
-                    exp_grad_var.mul_(rho).addcmul_(grad_minus_m_prev, grad_minus_m_prev, value=1.0 - rho)
-                    exp_avg.mul_(beta1).add_(grad, alpha=1.0 - beta1)
-                    exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1.0 - beta2)
-
-                    bias_correction1 = 1.0 - beta1 ** step_num
-                    bias_correction2 = 1.0 - beta2 ** step_num
-                    bias_correction_s = 1.0 - rho ** step_num
-
-                    m_hat = exp_avg / bias_correction1
-                    v_hat = exp_avg_sq / bias_correction2
-                    s_hat = exp_grad_var / bias_correction_s
-                else:
-                    # Run MARS update
+                if mars_active:
+                    # MARS correction c_t = g_t + gamma * beta1 / (1 - beta1) * (g_t - g_{t-1}).
                     last_grad = state["last_grad"]
                     if step_num == 1:
                         c_t = grad.clone()
                     else:
                         one_minus_beta1 = 1.0 - beta1
                         c_t = torch.add(grad, grad - last_grad, alpha=gamma * (beta1 / one_minus_beta1))
-                        
+
                         # Clip c_t by L2 norm if mars_clip is set (fully asynchronous on GPU)
                         if mars_clip is not None:
                             c_t_norm = torch.norm(c_t)
                             c_t.mul_(torch.clamp(mars_clip / (c_t_norm + 1e-12), max=1.0))
-
-                    # Update exp_grad_var using corrected gradient c_t
-                    c_t_minus_m_prev = c_t - exp_avg
-                    exp_grad_var.mul_(rho).addcmul_(c_t_minus_m_prev, c_t_minus_m_prev, value=1.0 - rho)
-
-                    # Update first moment using c_t
-                    exp_avg.mul_(beta1).add_(c_t, alpha=1.0 - beta1)
-
-                    # Cautious optimization mask
-                    if caution:
-                        mask = (exp_avg * grad > 0).to(grad.dtype)
-                        mask.div_(mask.mean().clamp_(min=1e-3))
-                        exp_avg.mul_(mask)
-
-                    # Update second moment using c_t
-                    exp_avg_sq.mul_(beta2).addcmul_(c_t, c_t, value=1.0 - beta2)
-
-                    bias_correction1 = 1.0 - beta1 ** step_num
-                    bias_correction2 = 1.0 - beta2 ** step_num
-                    bias_correction_s = 1.0 - rho ** step_num
-
-                    m_hat = exp_avg / bias_correction1
-                    v_hat = exp_avg_sq / bias_correction2
-                    s_hat = exp_grad_var / bias_correction_s
-
                     # Save current raw gradient for next step
                     last_grad.copy_(grad)
+                else:
+                    # 1D fallback: the standard SNRAdamW update on the raw gradient.
+                    c_t = grad
+
+                # The paper's variance state uses the previous first moment m_{t-1}.
+                c_t_minus_m_prev = c_t - exp_avg
+                exp_grad_var.mul_(rho).addcmul_(c_t_minus_m_prev, c_t_minus_m_prev, value=1.0 - rho)
+                exp_avg.mul_(beta1).add_(c_t, alpha=1.0 - beta1)
+
+                bias_correction1 = 1.0 - beta1 ** step_num
+                bias_correction2 = 1.0 - beta2 ** step_num
+                bias_correction_s = 1.0 - rho ** step_num
+
+                m_hat = exp_avg / bias_correction1
+                if centered:
+                    # Weighted Welford on the beta2 window, as in SNRAdamW, applied to c_t.
+                    denom_sq = _centered_update(
+                        c_t, state["centered_mean"], state["centered_var"], beta2, step_num,
+                        group["centered_warmup"])
+                else:
+                    exp_avg_sq: Tensor = state["exp_avg_sq"]
+                    exp_avg_sq.mul_(beta2).addcmul_(c_t, c_t, value=1.0 - beta2)
+                    denom_sq = exp_avg_sq / bias_correction2
+                s_hat = exp_grad_var / bias_correction_s
+
+                # Cautious optimizers (arXiv:2411.16085) mask the update, not the stored
+                # momentum. The update has the sign of exp_avg wherever the gate is open.
+                caution_mask: Optional[Tensor] = None
+                if caution and mars_active:
+                    caution_mask = (exp_avg * grad > 0).to(grad.dtype)
+                    caution_mask.div_(caution_mask.mean().clamp_(min=1e-3))
 
                 # Exact variance override
                 if grad_variances is not None and p in grad_variances:
-                    exact_s = grad_variances[p].to(device=p.device, dtype=p.dtype)
+                    exact_s = grad_variances[p].to(s_hat)
                     if exact_s.shape != p.shape:
                         raise ValueError(
                             f"grad_variances entry for parameter has shape {tuple(exact_s.shape)}, "
@@ -2371,7 +2425,9 @@ class MARSSNRAdamW(Optimizer):
                 if wd != 0:
                     p.add_(p, alpha=-lr * wd)
 
-                update = q * m_hat / (v_hat.sqrt() + eps)
+                update = q * m_hat / (denom_sq.sqrt() + eps)
+                if caution_mask is not None:
+                    update.mul_(caution_mask)
                 p.add_(update, alpha=-lr)
 
                 if track_stats:

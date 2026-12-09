@@ -77,7 +77,7 @@ def rotated_noise():
     target = torch.zeros(dims, dims)
     target[0, 0] = 4
     dev, evaluation = list(range(4)), list(range(100, 108))
-    rates = [.003, .01, .03, .1]
+    rates = [.003, .01, .03, .1, .3, 1.]
     rows = []
     for seed in dev + evaluation:
         draws = torch.randn(400, dims, dims, generator=torch.Generator().manual_seed(seed))

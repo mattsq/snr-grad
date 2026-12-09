@@ -176,3 +176,146 @@ def test_ungated_adam_matches_torch_adamw_with_decay():
         opt.step()
         ref.step()
         torch.testing.assert_close(p, q, rtol=1e-12, atol=1e-12)
+
+
+def _weighted_variance(history, beta):
+    """Mean and variance of ``history`` under normalized weights ``beta ** age``."""
+    weights = beta ** torch.arange(len(history) - 1, -1, -1, dtype=history.dtype)
+    weights = (weights / weights.sum()).reshape(-1, *([1] * (history.ndim - 1)))
+    mean = (weights * history).sum(0)
+    return mean, (weights * (history - mean).square()).sum(0)
+
+
+@pytest.mark.parametrize("optimizer", ["mars", "rotated"])
+@pytest.mark.parametrize("bad", [dict(denominator="median"), dict(centered_warmup=-1), dict(centered_warmup=1.5)])
+def test_centered_options_are_validated(optimizer, bad):
+    from snr_grad import MARSSNRAdamW
+
+    cls = MARSSNRAdamW if optimizer == "mars" else RotatedSNRAdamW
+    p = torch.nn.Parameter(torch.zeros(2, 2))
+    with pytest.raises(ValueError):
+        cls([p], **bad)
+    with pytest.raises(ValueError):
+        cls([{"params": [p], **bad}])
+
+
+@pytest.mark.parametrize("gate", ["snr", "hard"])
+def test_mars_centered_without_correction_matches_snradamw(gate):
+    from snr_grad import MARSSNRAdamW
+
+    generator = torch.Generator().manual_seed(5)
+    weight, bias = torch.zeros(3, 4, dtype=torch.float64), torch.zeros(3, dtype=torch.float64)
+    mine = [torch.nn.Parameter(t.clone()) for t in (weight, bias)]
+    ref = [torch.nn.Parameter(t.clone()) for t in (weight, bias)]
+    settings = dict(lr=.03, betas=(.8, .9), weight_decay=.1, gate=gate,
+                    denominator="centered", centered_warmup=3)
+    mars = MARSSNRAdamW(mine, gamma=0., mars_clip=None, **settings)
+    plain = SNRAdamW(ref, **settings)
+    for _ in range(8):
+        for a, b in zip(mine, ref):
+            a.grad = b.grad = torch.randn(a.shape, generator=generator, dtype=a.dtype) + 1
+        mars.step()
+        plain.step()
+        for a, b in zip(mine, ref):
+            torch.testing.assert_close(a, b)
+            torch.testing.assert_close(mars.state[a]["centered_var"], plain.state[b]["centered_var"])
+    assert "exp_avg_sq" not in mars.state[mine[0]]
+
+
+def test_mars_centered_variance_is_taken_over_the_corrected_gradient():
+    from snr_grad import MARSSNRAdamW
+
+    gamma, beta1, beta2 = .3, .8, .9
+    p = torch.nn.Parameter(torch.zeros(2, 3, dtype=torch.float64))
+    opt = MARSSNRAdamW([p], lr=0., betas=(beta1, beta2), gamma=gamma, mars_clip=None,
+                       denominator="centered")
+    grads = torch.randn(6, 2, 3, generator=torch.Generator().manual_seed(9), dtype=p.dtype)
+    corrected = [grads[0]]
+    for t, grad in enumerate(grads, 1):
+        if t > 1:
+            corrected.append(grad + gamma * beta1 / (1 - beta1) * (grad - grads[t - 2]))
+        p.grad = grad
+        opt.step()
+        mean, variance = _weighted_variance(torch.stack(corrected), beta2)
+        torch.testing.assert_close(opt.state[p]["centered_mean"], mean)
+        torch.testing.assert_close(opt.state[p]["centered_var"], variance)
+
+
+def test_rotated_centered_matches_snradamw_before_the_first_basis_change():
+    generator = torch.Generator().manual_seed(11)
+    weight, bias = torch.zeros(3, 4), torch.zeros(3)
+    mine = [torch.nn.Parameter(t.clone()) for t in (weight, bias)]
+    ref = [torch.nn.Parameter(t.clone()) for t in (weight, bias)]
+    settings = dict(lr=.03, betas=(.8, .9), weight_decay=.1, gate="snr",
+                    denominator="centered", centered_warmup=3)
+    rotated = RotatedSNRAdamW(mine, basis_update_interval=1000, **settings)
+    plain = SNRAdamW(ref, **settings)
+    for _ in range(8):
+        for a, b in zip(mine, ref):
+            a.grad = b.grad = torch.randn(a.shape, generator=generator) + 1
+        rotated.step()
+        plain.step()
+        for a, b in zip(mine, ref):
+            torch.testing.assert_close(a, b)
+    torch.testing.assert_close(rotated.state[mine[0]]["centered_var_c"], plain.state[ref[0]]["centered_var"])
+    assert "V_c" not in rotated.state[mine[0]]
+    assert "exp_avg_sq" not in rotated.state[mine[1]]
+
+
+@pytest.mark.parametrize("basis_statistic", ["second_moment", "covariance"])
+def test_rotated_centered_mean_is_the_rotated_running_mean(basis_statistic):
+    beta2 = .9
+    p = torch.nn.Parameter(torch.zeros(3, 2))
+    opt = RotatedSNRAdamW([p], lr=0., betas=(.8, beta2), basis_update_interval=2,
+                          basis_statistic=basis_statistic, denominator="centered")
+    history = torch.randn(7, 3, 2, generator=torch.Generator().manual_seed(4)) * 2 + 1
+    for t, grad in enumerate(history, 1):
+        p.grad = grad
+        opt.step()
+        st = opt.state[p]
+        mean, _ = _weighted_variance(history[:t], beta2)
+        torch.testing.assert_close(st["centered_mean_c"], st["QL"].t() @ mean @ st["QR"], atol=1e-5, rtol=1e-5)
+        assert (st["centered_var_c"] >= 0).all()
+    assert not torch.equal(opt.state[p]["QL"], torch.eye(3))
+
+
+def test_memory_guard_caps_mars_centered_steps():
+    from snr_grad import GuardedOptimizer, MARSSNRAdamW, MemoryGuardConfig, adam_update_overshoot
+
+    p = torch.nn.Parameter(torch.zeros(2, 2, dtype=torch.float64))
+    opt = MARSSNRAdamW([p], lr=.001, denominator="centered", centered_warmup=1)
+    guarded = GuardedOptimizer(opt, MemoryGuardConfig(limit=2.))
+    for _ in range(5):
+        before = p.detach().clone()
+        p.grad = torch.tensor([[1., -3.], [.5, 2.]], dtype=p.dtype)
+        guarded.step()
+        assert (before - p).abs().max() <= .00200001
+        assert adam_update_overshoot(opt)[p] <= 2.00001
+    assert (opt.state[p]["centered_var"] > 0).all()
+
+
+@pytest.mark.parametrize("optimizer", ["mars", "rotated"])
+def test_centered_checkpoint_keeps_fp32_statistics_for_bfloat16_leaves(optimizer):
+    from snr_grad import MARSSNRAdamW
+
+    cls = MARSSNRAdamW if optimizer == "mars" else RotatedSNRAdamW
+    params = [torch.nn.Parameter(torch.zeros(2, 2, dtype=torch.bfloat16)),
+              torch.nn.Parameter(torch.zeros(2, dtype=torch.bfloat16))]
+    opt = cls(params, lr=.01, denominator="centered")
+    for step in (1, 2):
+        params[0].grad = torch.tensor([[1.237, -3.58], [2.1, .4]], dtype=torch.bfloat16) * step
+        params[1].grad = torch.tensor([1.237, 3.58], dtype=torch.bfloat16) * step
+        opt.step()
+    names = {"mars": ("centered_var", "centered_var"), "rotated": ("centered_var_c", "centered_var")}[optimizer]
+    for p, name in zip(params, names):
+        assert opt.state[p][name].dtype == torch.float32
+    replicas = [torch.nn.Parameter(p.detach().clone()) for p in params]
+    resumed = cls(replicas)
+    resumed.load_state_dict(copy.deepcopy(opt.state_dict()))
+    for p, q, name in zip(params, replicas, names):
+        assert torch.equal(opt.state[p][name], resumed.state[q][name])
+        p.grad = q.grad = -p.grad
+    opt.step()
+    resumed.step()
+    for p, q in zip(params, replicas):
+        assert torch.equal(p, q)
