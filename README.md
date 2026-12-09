@@ -892,7 +892,7 @@ Benchmarks on synthetic low-rank matrix recovery with anisotropic inputs reveal 
 | **Axis-aligned sparsity + anisotropic inputs** | `RotatedSNRAdamW` | Eigenbasis rotation compensates for input covariance mismatch; per-coordinate SNR is confused by correlated gradient noise |
 | **Dense signal (randomly rotated)** | `SNRAdamW` | Signal is distributed across all parameters; per-coordinate gating correctly treats all entries as having signal |
 | **General 2D weights, mild overparameterization** | `SpectralSNRMuon (full)` | Full spectral gating captures cross-singular-value interactions |
-| **High-noise, sparse/stochastic optimization** | `MARSSNRAdamW` | STORM variance-reduction reduces optimization variance, while optional Caution speeds up momentum adaptation under noise |
+| **High-noise, sparse/stochastic optimization** | `MARSSNRAdamW` | STORM variance reduction lowers the variance of the update direction; optional Caution drops update coordinates that disagree with the current gradient |
 | **Non-2D parameters** | `SNRAdamW` | All matrix-basis methods fall back to SNRAdamW for 1D params |
 
 The matrix-basis optimizers are **preconditioners**: they add value when there is structured sparsity in the gradient covariance eigenbasis. When signal is uniformly distributed across parameters, standard per-coordinate `SNRAdamW` is preferred.
@@ -1105,7 +1105,7 @@ Metrics tracked: relative Frobenius error, left/right singular subspace alignmen
 
 ### `benchmark_mars_snr.py` -- MARS & Cautious SNR evaluation
 
-Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Demonstrates how the combination of variance reduction, cautious updating, and SNR gating dramatically improves generalization on noisy regression.
+Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Every arm uses the same learning rate (0.1) over five seeds; no rate is tuned per arm. Mean final test MSE, against an irreducible 9: AdamW 45.5, SNRAdamW 32.3, MARSSNRAdamW 30.8, and MARSSNRAdamW with Caution 28.5. Caution gave the lowest test MSE on all five seeds. An earlier version multiplied the stored momentum by the caution mask instead of masking the update; that version gave 34.6, worse than MARSSNRAdamW without Caution.
 
 **Output:** `benchmarks/benchmark_mars_curves.png`, `benchmarks/benchmark_mars_weights.png`, `benchmarks/benchmark_mars_summary.png`
 
