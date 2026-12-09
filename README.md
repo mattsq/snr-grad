@@ -113,6 +113,20 @@ centered gradient residuals. The default `"second_moment"` uses raw gradients.
 The centered basis and the centered Adam denominator are separate experiments.
 [Paired results, figures and reproduction commands](benchmarks/whitening/README.md)
 
+`MARSSNRAdamW` and `RotatedSNRAdamW` accept the same `denominator` and
+`centered_warmup` options, but not `denominator_variances`.
+
+- `MARSSNRAdamW` centers the corrected gradient `c_t`, which is also what its
+  momentum and gate see. Parameters that skip the MARS correction
+  (`optimize_1d=False`) center the raw gradient.
+- `RotatedSNRAdamW` fits the mean and variance of 2-D parameters in its rotated
+  basis. At each basis change the mean is rotated exactly, and the variance is
+  rotated by the squared rotation, the approximation SOAP uses for the second
+  moment. Other parameters use the `SNRAdamW` centered update. The centered
+  denominator can be combined with either `basis_statistic`.
+
+The repository has no benchmark results for these two combinations yet.
+
 ## Finite-dataset correction
 
 For finite datasets, set `alpha="finite"` with dataset metadata to use the leave-one-out coefficient `alpha = b / (n - b)`:
@@ -749,6 +763,8 @@ optimizer = RotatedSNRAdamW(
 )
 ```
 
+`denominator="centered"` replaces the rotated second moment with a centered variance fitted in the same basis (see [Centered Adam](#centered-adam-and-independent-variance-probes)).
+
 ### `SpectralSNRMuon` -- SVD-basis SNR gating
 
 Applies SNR gating in the singular value decomposition (SVD) basis of the momentum matrix. Two modes control the granularity of gating, and two variants control how the gated coefficients are used:
@@ -805,7 +821,8 @@ Combines **ByteDance's MARS (Make Variance Reduction Shine, ICML 2025)** varianc
 
 Additionally, this optimizer features:
 1. **Configurable 1D Fallback (`optimize_1d`)**: Controls whether 1D parameters (biases, layer norm gains, embedding parameters) are optimized via MARS variance reduction or fall back to standard `SNRAdamW`.
-2. **Optional Caution (`caution`)**: Integrates the "caution" mechanism (from Cautious Optimizers, arXiv:2411.16085) to sign-mask momentum updates based on alignment with the current gradient direction.
+2. **Optional Caution (`caution`)**: Integrates the "caution" mechanism (from Cautious Optimizers, arXiv:2411.16085). Update coordinates whose sign disagrees with the current raw gradient are zeroed, and the remaining coordinates are scaled by the inverse of the fraction kept. The mask applies to the update only; the stored momentum is unchanged. It applies to parameters that use the MARS correction.
+3. **Optional centered denominator (`denominator="centered"`)**: Divides by the variance of `c_t` around its moving mean instead of its raw second moment. See [Centered Adam](#centered-adam-and-independent-variance-probes).
 
 ```python
 from snr_grad import MARSSNRAdamW
@@ -818,7 +835,7 @@ optimizer = MARSSNRAdamW(
     gamma=0.025,            # STORM variance reduction scaling factor
     mars_clip=1.0,          # L2 norm clipping threshold for corrected gradient (optional)
     optimize_1d=False,      # fallback 1D params to standard SNRAdamW
-    caution=True,           # apply cautious sign-alignment masking
+    caution=True,           # mask update coordinates that disagree with the gradient
 )
 ```
 
@@ -1216,7 +1233,9 @@ Extends `SNRAdamW` with MARS STORM variance reduction and Cautious updating.
 | `gamma` | `float` | `0.025` | STORM corrected gradient difference scale |
 | `mars_clip` | `float \| None` | `1.0` | Corrected gradient L2 clipping norm |
 | `optimize_1d` | `bool` | `False` | Enable/disable MARS on 1D parameters |
-| `caution` | `bool` | `False` | Enable cautious momentum updates |
+| `caution` | `bool` | `False` | Mask update coordinates whose sign disagrees with the current gradient (MARS-corrected parameters only) |
+| `denominator` | `"adam" \| "centered"` | `"adam"` | Scaling statistic; `"centered"` uses the variance of `c_t` |
+| `centered_warmup` | `int` | `50` | Uncentered startup steps per centered parameter |
 
 Inherits all other parameters from `SNRAdamW`.
 
