@@ -25,8 +25,9 @@ probabilities; :class:`StabilityMetrics` therefore exposes an uncalibrated
 
 Main entry points:
 
-* :func:`collect_microbatch_gradients` -- ``K`` disjoint microbatch mean
-  gradients at fixed parameters, leaving ``.grad`` and the RNG as they were.
+* :func:`snr_grad.variance.microbatch_gradients` -- ``K`` disjoint microbatch
+  mean gradients at fixed parameters, leaving ``.grad`` and the RNG as they were
+  (the probe's input; it lives with the variance estimators).
 * :func:`frozen_update_map` -- the one-step linearized update map ``P`` of an
   optimizer at its current state (AdamW, SNRAdamW gated/ungated, SGD, DoPr), or
   an explicit *unsupported* map for nonlinear optimizers (Muon family, ...).
@@ -49,17 +50,14 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
 from snr_grad.optim import GatedOptimizer
 from snr_grad.optim.moments import Moments, moments
-from snr_grad.activation import ActivationCovarianceSnapshot, DoPr, isolated_activation_capture
-from snr_grad.curvature import CurvatureProxy, ParamDict, preserved_rng
-from snr_grad.variance import tree_batch_size, tree_split
+from snr_grad.activation import ActivationCovarianceSnapshot, DoPr
+from snr_grad.curvature import CurvatureProxy, ParamDict
 
 __all__ = [
-    "per_example_variance_from_batch_mean",
-    "collect_microbatch_gradients",
     "FrozenUpdateMap",
     "frozen_update_map",
     "StabilityMetrics",
@@ -70,131 +68,6 @@ __all__ = [
     "ExcursionReport",
     "detect_excursions",
 ]
-
-
-# ---------------------------------------------------------------------------
-# Scale conventions
-# ---------------------------------------------------------------------------
-
-def per_example_variance_from_batch_mean(s: Tensor, batch_size: int) -> Tensor:
-    """Convert a batch-mean gradient variance (``grad_variances`` scale) to per-example.
-
-    ``snr_grad.variance`` and ``SNRAdamW(grad_variances=...)`` use the variance
-    of the *minibatch mean* gradient, ``Var_per_example / b``. Multiply back by
-    ``b`` to recover the per-example scale used by batch-size reasoning. Valid
-    only for independent examples.
-    """
-    if batch_size < 1:
-        raise ValueError(f"batch_size must be >= 1, got {batch_size}.")
-    return s * batch_size
-
-
-# ---------------------------------------------------------------------------
-# Microbatch gradient collection
-# ---------------------------------------------------------------------------
-
-def collect_microbatch_gradients(
-    model: nn.Module,
-    loss_fn: Callable[[nn.Module, Any], Tensor],
-    batch: Any,
-    *,
-    num_splits: int,
-    params: Optional[Sequence[Tensor]] = None,
-    preserve_rng: bool = True,
-    group_ids: Optional[Tensor] = None,
-) -> list[dict[Tensor, Tensor]]:
-    """Return ``K`` microbatch mean gradients at the current parameters.
-
-    Splits ``batch`` into ``num_splits`` equal contiguous chunks (the batch size
-    must be divisible by ``num_splits`` so every chunk mean has the same
-    variance). The existing ``.grad`` of every parameter and (when
-    ``preserve_rng``) the CPU / CUDA RNG state are restored afterwards, and the probe
-    forwards do not reach a live :class:`DoPr`'s activation cache, so a probe
-    between training steps does not change training.
-
-    **Correlated rows must stay in the same microbatch.** If copies of an example,
-    or tokens / windows of one sequence, are spread across microbatches, the
-    microbatch means become positively correlated and the probe *underestimates*
-    the noise (to zero in the limit; see ``studies/stability_study``). Keep
-    correlated rows together (pass ``group_ids``) and count *groups* as the
-    independent units (``microbatch_size`` in :class:`StabilityProbe`).
-
-    Args:
-        model: Module to differentiate.
-        loss_fn: ``loss_fn(model, chunk) -> mean-reduced scalar loss``.
-        batch: Pytree with a leading batch dimension.
-        num_splits: ``K >= 2``.
-        params: Parameters to record (default: all with ``requires_grad``).
-        preserve_rng: Restore RNG state after the probe (dropout etc.).
-        group_ids: Optional ``[N]`` integer ids of correlated rows (sequence /
-            document / duplicate id). Rows are reordered so each group is
-            contiguous, and a ``ValueError`` is raised if any group would straddle
-            two microbatches (choose ``num_splits`` so groups pack evenly).
-
-    Returns:
-        A list of ``K`` dicts ``{param: chunk_mean_grad}`` (detached clones).
-    """
-    if num_splits < 2:
-        raise ValueError(f"num_splits must be >= 2, got {num_splits}.")
-    b = tree_batch_size(batch)
-    if b % num_splits != 0:
-        raise ValueError(
-            f"batch size {b} is not divisible by num_splits={num_splits}; unequal "
-            f"microbatches have unequal variance."
-        )
-    if group_ids is not None:
-        batch = _group_contiguous(batch, group_ids, num_splits)
-    if params is None:
-        params = [p for p in model.parameters() if p.requires_grad]
-    params = list(params)
-    all_params = list(model.parameters())
-    saved_grads = {p: (None if p.grad is None else p.grad.detach().clone()) for p in all_params}
-    out: list[dict[Tensor, Tensor]] = []
-    try:
-        with preserved_rng(preserve_rng), isolated_activation_capture():
-            for chunk in tree_split(batch, num_splits):
-                for p in all_params:
-                    p.grad = None
-                with torch.enable_grad():
-                    loss = loss_fn(model, chunk)
-                    loss.backward()
-                out.append({
-                    p: (p.grad.detach().clone() if p.grad is not None else torch.zeros_like(p))
-                    for p in params
-                })
-    finally:
-        for p in all_params:
-            p.grad = saved_grads[p]
-    return out
-
-
-def _tree_index(batch: Any, idx: Tensor) -> Any:
-    """Index every tensor leaf of a pytree along dim 0; share other leaves."""
-    if isinstance(batch, Tensor):
-        return batch[idx.to(batch.device)]
-    if isinstance(batch, Mapping):
-        return type(batch)({k: _tree_index(v, idx) for k, v in batch.items()})
-    if isinstance(batch, (tuple, list)):
-        return type(batch)(_tree_index(v, idx) for v in batch)
-    return batch
-
-
-def _group_contiguous(batch: Any, group_ids: Tensor, num_splits: int) -> Any:
-    """Reorder rows so groups are contiguous; refuse splits that cut a group."""
-    ids = torch.as_tensor(group_ids).reshape(-1).cpu()
-    n = tree_batch_size(batch)
-    if ids.numel() != n:
-        raise ValueError(f"group_ids has {ids.numel()} entries, batch has {n} rows.")
-    order = torch.sort(ids, stable=True).indices
-    sorted_ids = ids[order]
-    chunk = n // num_splits
-    for k in range(1, num_splits):
-        if bool(sorted_ids[k * chunk - 1] == sorted_ids[k * chunk]):
-            raise ValueError(
-                f"group {int(sorted_ids[k * chunk])} would straddle microbatches {k - 1} "
-                f"and {k}; choose num_splits so that whole groups fill each microbatch."
-            )
-    return _tree_index(batch, order)
 
 
 # ---------------------------------------------------------------------------
@@ -742,7 +615,6 @@ class StabilityProbe:
             return self._cache
         t0 = time.perf_counter()
         cost0 = dict(self.curvature.metadata.cost) if self.curvature is not None else {}
-        k = len(self.gradients)
         flat_g = torch.stack([self._flat(g, self.params) for g in self.gradients])
         euclid = flat_g @ flat_g.t()
         cache: dict[str, Any] = {"euclid": euclid}

@@ -99,6 +99,7 @@ import torch
 from torch import Tensor
 
 from snr_grad.optim.moments import moments
+from snr_grad.optim.wrapper import OptimizerWrapper, unwrap
 
 GuardMode = Literal["cap", "refill"]
 Geometry = Literal["auto", "coordinate", "spectral"]
@@ -168,15 +169,6 @@ class MemoryGuardConfig:
             raise ValueError(f"power_iters must be at least 1, got {self.power_iters}")
 
 
-def _unwrap(optimizer: Any) -> Any:
-    """The innermost optimizer of a delegating wrapper chain (``DoPr``, ``GuardedOptimizer``)."""
-    seen = set()
-    while hasattr(optimizer, "__dict__") and "base" in optimizer.__dict__ and id(optimizer) not in seen:
-        seen.add(id(optimizer))
-        optimizer = optimizer.__dict__["base"]
-    return optimizer
-
-
 def _is_orthogonalized(p: Tensor, group: dict, geometry: str) -> bool:
     """Whether the guard treats ``p`` in spectral norm (see the module docstring)."""
     if p.ndim < 2 or geometry == "coordinate":
@@ -220,7 +212,7 @@ def adam_update_overshoot(optimizer: Any) -> dict[Tensor, float]:
     without Adam-style state are omitted. Centered groups use their internal temporal
     variance, excluding per-step external overrides.
     """
-    base = _unwrap(optimizer)
+    base = unwrap(optimizer)
     out: dict[Tensor, float] = {}
     for group in base.param_groups:
         for p in group["params"]:
@@ -256,7 +248,7 @@ class MemoryGuard:
             return self.config.decoupled_weight_decay
         if "decoupled_weight_decay" in group:
             return bool(group["decoupled_weight_decay"])
-        base = _unwrap(self.optimizer)
+        base = unwrap(self.optimizer)
         return not (isinstance(base, torch.optim.Adam) and not isinstance(base, torch.optim.AdamW))
 
     @torch.no_grad()
@@ -391,14 +383,17 @@ class MemoryGuard:
         return count if track else None
 
 
-class GuardedOptimizer:
-    """Delegating wrapper: :meth:`MemoryGuard.snapshot_`, ``base.step()``, then :meth:`MemoryGuard.guard_`.
+class GuardedOptimizer(OptimizerWrapper):
+    """An :class:`~snr_grad.optim.wrapper.OptimizerWrapper` running :meth:`MemoryGuard.snapshot_`,
+    ``base.step()``, then :meth:`MemoryGuard.guard_`.
 
-    Like :class:`DoPr`, this is **not** a ``torch.optim.Optimizer`` subclass. Attach
-    learning-rate schedulers to the **base** optimizer; ``param_groups`` and ``state``
-    are the base's, so the scheduler still drives the learning rate the guard uses.
-    Unknown attributes are forwarded to the base optimizer. Wrappers compose, e.g.
-    ``GuardedOptimizer(DoPr(SNRAdamW(...), model))``.
+    Not a ``torch.optim.Optimizer``: attach learning-rate schedulers to the **base**
+    optimizer; ``param_groups`` and ``state`` are the base's, so the scheduler still
+    drives the learning rate the guard uses. Unknown attributes are forwarded to the
+    base optimizer. Wrappers compose, e.g. ``GuardedOptimizer(DoPr(SNRAdamW(...), model))``.
+    A ``closure`` is evaluated by the wrapper, once, so the snapshot covers every
+    parameter that receives a gradient. ``state_dict()`` is ``{"base": ...}``: the guard
+    keeps no persistent state.
 
     Args:
         base_optimizer: The optimizer to guard (see the module docstring for scope).
@@ -414,45 +409,14 @@ class GuardedOptimizer:
     """
 
     def __init__(self, base_optimizer: Any, config: Optional[MemoryGuardConfig] = None) -> None:
-        self.base = base_optimizer
+        super().__init__(base_optimizer)
         self.guard = MemoryGuard(base_optimizer, config)
 
-    def step(self, closure: Any = None) -> Any:
-        """Take one guarded base-optimizer step.
+    def before_step(self) -> None:
+        self.guard.snapshot_()
 
-        A ``closure`` is evaluated here, once and with grad enabled, so the snapshot can
-        cover every parameter that receives a gradient; the base is then stepped
-        without it. Optimizers that need several closure evaluations per step (LBFGS)
-        are therefore not supported.
-        """
-        if closure is not None:
-            with torch.enable_grad():
-                loss = closure()
-            self.guard.snapshot_()
-            self.base.step()
-        else:
-            self.guard.snapshot_()
-            loss = self.base.step()
+    def after_step(self) -> None:
         self.guard.guard_()
-        return loss
-
-    def zero_grad(self, set_to_none: bool = True) -> None:
-        self.base.zero_grad(set_to_none=set_to_none)
-
-    def state_dict(self) -> dict[str, Any]:
-        """The base optimizer's state dict (the guard keeps no persistent state)."""
-        return self.base.state_dict()
-
-    def load_state_dict(self, state: dict[str, Any]) -> None:
-        self.base.load_state_dict(state)
-
-    @property
-    def param_groups(self) -> Any:
-        return self.base.param_groups
-
-    @property
-    def state(self) -> Any:
-        return self.base.state
 
     @property
     def config(self) -> MemoryGuardConfig:
@@ -466,11 +430,3 @@ class GuardedOptimizer:
         which stays reachable through attribute forwarding.
         """
         return self.guard.last_stats
-
-    def __getattr__(self, name: str) -> Any:
-        # Only reached when normal lookup fails; delegate to the base optimizer.
-        try:
-            base = self.__dict__["base"]
-        except KeyError:
-            raise AttributeError(name)
-        return getattr(base, name)

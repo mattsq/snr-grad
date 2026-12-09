@@ -19,6 +19,8 @@ from typing import Any, Literal, Optional
 import torch
 from torch import Tensor
 
+from snr_grad.optim.wrapper import unwrap
+
 Basis = Literal["coordinate", "rotated", "spectral"]
 
 
@@ -112,11 +114,12 @@ def moments(optimizer: Any, p: Tensor) -> Optional[Moments]:
     """The moments of ``p`` in ``optimizer``, or None if it has none yet (or keeps no Adam-style state).
 
     ``optimizer`` is a gated optimizer of this package or a ``torch.optim.Adam`` /
-    ``AdamW``; other optimizers with ``exp_avg``, ``exp_avg_sq`` and ``step`` state and
+    ``AdamW``, possibly inside wrappers (:func:`snr_grad.optim.wrapper.unwrap`); other optimizers with ``exp_avg``, ``exp_avg_sq`` and ``step`` state and
     ``betas`` / ``eps`` groups are read the same way as ``Adam``.
     """
     from snr_grad.optim.base import GatedOptimizer
 
+    optimizer = unwrap(optimizer)
     state = optimizer.state.get(p)
     group = _group_of(optimizer, p)
     if not state or group is None or "step" not in state or "exp_avg" not in state or "betas" not in group:

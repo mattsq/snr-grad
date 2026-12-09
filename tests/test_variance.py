@@ -8,13 +8,18 @@ import torch.nn as nn
 from torch.func import functional_call
 
 from snr_grad import (
+    DoPr,
     ExactVarianceEstimator,
     MicrobatchVarianceEstimator,
     SNRAdamW,
     backward_with_microbatch_variance,
     compare_gate_with_external_variance,
+    mean_gradient,
+    microbatch_gradients,
+    per_example_variance_from_batch_mean,
     per_sample_grad_variances,
     per_sample_variance_term,
+    variance_of_mean,
 )
 from snr_grad.variance import tree_batch_size, tree_split
 
@@ -33,6 +38,16 @@ def _make_batch(b=8, in_dim=4, out_dim=3, seed=1):
     x = torch.randn(b, in_dim, generator=g)
     y = torch.randn(b, out_dim, generator=g)
     return x, y
+
+
+def _regression_loss(model, batch):
+    """Squared error summed over outputs, averaged over examples.
+
+    On a batch of one example this is that example's summed squared error, so its
+    gradient is the per-example gradient of :func:`_manual_per_sample_grads`.
+    """
+    x, y = batch
+    return ((model(x) - y) ** 2).sum(dim=-1).mean()
 
 
 def _loss_one_sample(model):
@@ -119,7 +134,7 @@ class TestExactVariance:
         expected = {p: per_sample_variance_term(g) for p, g in manual.items()}
 
         est = ExactVarianceEstimator()
-        got = est.estimate(model, _loss_one_sample(model), (x, y))
+        got = est.estimate(model, _regression_loss, (x, y))
 
         for p in expected:
             assert torch.allclose(got[p], expected[p], atol=1e-6, rtol=1e-5)
@@ -127,14 +142,14 @@ class TestExactVariance:
     def test_shapes_match_parameters(self):
         model = _linear_model(in_dim=5, out_dim=2)
         x, y = _make_batch(b=6, in_dim=5, out_dim=2)
-        got = ExactVarianceEstimator().estimate(model, _loss_one_sample(model), (x, y))
+        got = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
         for p, var in got.items():
             assert var.shape == p.shape
 
     def test_variance_is_nonnegative(self):
         model = _linear_model()
         x, y = _make_batch()
-        got = ExactVarianceEstimator().estimate(model, _loss_one_sample(model), (x, y))
+        got = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
         for var in got.values():
             assert torch.all(var >= 0)
             assert torch.all(torch.isfinite(var))
@@ -145,7 +160,7 @@ class TestExactVariance:
         x, y = x.double(), y.double()
         # Compute in fp32 even though params are fp64; output must match param dtype.
         est = ExactVarianceEstimator(dtype=torch.float32)
-        got = est.estimate(model, _loss_one_sample(model), (x, y))
+        got = est.estimate(model, _regression_loss, (x, y))
         for p, var in got.items():
             assert var.dtype == p.dtype == torch.float64
 
@@ -170,7 +185,7 @@ class TestParameterFiltering:
         model = _linear_model()
         x, y = _make_batch()
         est = ExactVarianceEstimator(exclude_params=["bias"])
-        got = est.estimate(model, _loss_one_sample(model), (x, y))
+        got = est.estimate(model, _regression_loss, (x, y))
         assert model.weight in got
         assert model.bias not in got
 
@@ -178,7 +193,7 @@ class TestParameterFiltering:
         model = _linear_model()
         x, y = _make_batch()
         est = ExactVarianceEstimator(include_params=["weight"])
-        got = est.estimate(model, _loss_one_sample(model), (x, y))
+        got = est.estimate(model, _regression_loss, (x, y))
         assert set(got) == {model.weight}
 
     def test_filtered_value_matches_unfiltered(self):
@@ -186,10 +201,8 @@ class TestParameterFiltering:
         # for the params that remain.
         model = _linear_model()
         x, y = _make_batch()
-        full = ExactVarianceEstimator().estimate(model, _loss_one_sample(model), (x, y))
-        only_w = ExactVarianceEstimator(include_params=["weight"]).estimate(
-            model, _loss_one_sample(model), (x, y)
-        )
+        full = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
+        only_w = ExactVarianceEstimator(include_params=["weight"]).estimate(model, _regression_loss, (x, y))
         assert torch.allclose(full[model.weight], only_w[model.weight], atol=1e-6)
 
     def test_exclude_norm_skips_batchnorm_params(self):
@@ -199,13 +212,8 @@ class TestParameterFiltering:
         x = torch.randn(6, 4)
         y = torch.randn(6, 2)
 
-        def loss_one_sample(params, buffers, sample):
-            xi, yi = sample
-            pred = functional_call(model, (params, buffers), (xi.unsqueeze(0),))
-            return ((pred.squeeze(0) - yi) ** 2).sum()
-
         est = ExactVarianceEstimator(exclude_norm=True)
-        got = est.estimate(model, loss_one_sample, (x, y))
+        got = est.estimate(model, _regression_loss, (x, y))
         bn = model[1]
         assert bn.weight not in got
         assert bn.bias not in got
@@ -248,7 +256,7 @@ class TestMicrobatchVariance:
         )
         assert torch.allclose(grad_variances[model.weight], expected_w, atol=1e-6)
 
-    def test_accumulate_full_grad_sets_mean_gradient(self):
+    def test_write_mean_grad_sets_mean_gradient(self):
         model = _linear_model()
         x, y = _make_batch(b=8)
         loss_fn = _microbatch_loss_fn()
@@ -260,7 +268,7 @@ class TestMicrobatchVariance:
         model.zero_grad(set_to_none=True)
 
         _, _ = backward_with_microbatch_variance(
-            model, loss_fn, (x, y), num_splits=2, accumulate_full_grad=True
+            model, loss_fn, (x, y), num_splits=2, write_mean_grad=True
         )
         # For equal-size chunks the average of chunk means equals the full mean.
         assert torch.allclose(model.weight.grad, full_grad_w, atol=1e-6)
@@ -304,13 +312,188 @@ class TestMicrobatchVariance:
         with pytest.raises(ValueError, match="batch size"):
             backward_with_microbatch_variance(model, _microbatch_loss_fn(), (x, y), num_splits=4)
 
-    def test_unsupported_reduction_raises(self):
+    def test_uneven_split_is_allowed(self):
+        model = _linear_model()
+        x, y = _make_batch(b=7)
+        _, gv = backward_with_microbatch_variance(model, _microbatch_loss_fn(), (x, y), num_splits=3)
+        assert gv[model.weight].shape == model.weight.shape
+
+    def test_unused_parameter_is_left_out(self):
+        model = _linear_model()
+        unused = nn.Parameter(torch.ones(3))
+        model.register_parameter("unused", unused)
+        unused.grad = torch.full((3,), 5.0)
+        x, y = _make_batch(b=8)
+        _, gv = backward_with_microbatch_variance(model, _microbatch_loss_fn(), (x, y), num_splits=2)
+        assert unused not in gv
+        assert unused.grad is None
+        assert model.weight in gv
+
+    def test_params_restricts_variances_not_mean_grad(self):
+        model = _linear_model()
+        x, y = _make_batch(b=8)
+        _, gv = backward_with_microbatch_variance(
+            model, _microbatch_loss_fn(), (x, y), num_splits=2, params=[model.weight]
+        )
+        assert set(gv) == {model.weight}
+        assert model.bias.grad is not None
+
+    def test_read_only_mode_restores_grad_and_rng(self):
+        model = nn.Sequential(nn.Linear(4, 8), nn.Dropout(0.5), nn.Linear(8, 3))
+        x, y = _make_batch(b=8)
+        for p in model.parameters():
+            p.grad = torch.full_like(p, 7.0)
+        torch.manual_seed(3)
+        expected_draw = torch.rand(4)
+        torch.manual_seed(3)
+        est = MicrobatchVarianceEstimator(num_splits=2, write_mean_grad=False)
+        gv = est.estimate(model, _microbatch_loss_fn(), (x, y))
+        assert torch.equal(torch.rand(4), expected_draw)
+        assert all(torch.equal(p.grad, torch.full_like(p, 7.0)) for p in model.parameters())
+        assert set(gv) == set(model.parameters())
+
+    def test_group_ids_keep_groups_whole(self):
+        model = _linear_model()
+        x, y = _make_batch(b=6)
+        ids = torch.tensor([0, 1, 0, 1, 2, 2])
+        _, gv = backward_with_microbatch_variance(
+            model, _microbatch_loss_fn(), (x, y), num_splits=3, group_ids=ids
+        )
+        assert model.weight in gv
+        with pytest.raises(ValueError, match="straddle"):
+            backward_with_microbatch_variance(
+                model, _microbatch_loss_fn(), (x, y), num_splits=2, group_ids=ids
+            )
+
+
+# ---------------------------------------------------------------------------
+# Microbatch primitive and reducers
+# ---------------------------------------------------------------------------
+
+class TestMicrobatchPrimitive:
+
+    def test_probe_leaves_grad_and_rng(self):
+        model = _linear_model()
+        x, y = _make_batch(b=8)
+        model.weight.grad = torch.full_like(model.weight, 2.0)
+        model.bias.grad = None
+        torch.manual_seed(5)
+        expected_draw = torch.rand(3)
+        torch.manual_seed(5)
+        grads = microbatch_gradients(model, _microbatch_loss_fn(), (x, y), num_splits=4)
+        assert torch.equal(torch.rand(3), expected_draw)
+        assert torch.equal(model.weight.grad, torch.full_like(model.weight, 2.0))
+        assert model.bias.grad is None
+        assert len(grads) == 4
+        assert all(set(g) == {model.weight, model.bias} for g in grads)
+
+    def test_unused_parameter_recorded_as_zero(self):
+        model = _linear_model()
+        unused = nn.Parameter(torch.ones(3))
+        model.register_parameter("unused", unused)
+        x, y = _make_batch(b=4)
+        grads = microbatch_gradients(model, _microbatch_loss_fn(), (x, y), num_splits=2)
+        assert all(torch.equal(g[unused], torch.zeros(3)) for g in grads)
+
+    def test_requires_equal_chunks_by_default(self):
+        model = _linear_model()
+        x, y = _make_batch(b=6)
+        with pytest.raises(ValueError, match="divisible"):
+            microbatch_gradients(model, _microbatch_loss_fn(), (x, y), num_splits=4)
+        grads = microbatch_gradients(
+            model, _microbatch_loss_fn(), (x, y), num_splits=4, equal_splits=False
+        )
+        assert len(grads) == 4
+
+    def test_hidden_from_live_dopr(self):
+        # A probe between backward() and step() must not change a DoPr update.
+        x, y = _make_batch(b=8)
+        after = []
+        for probe in (False, True):
+            model = nn.Sequential(nn.Linear(4, 6), nn.Tanh(), nn.Linear(6, 3))
+            torch.manual_seed(0)
+            for p in model.parameters():
+                nn.init.normal_(p, std=0.3)
+            with DoPr(SNRAdamW(model.parameters(), lr=1e-2), model) as opt:
+                _microbatch_loss_fn()(model, (x, y)).backward()
+                if probe:
+                    microbatch_gradients(model, _microbatch_loss_fn(), (x * 10, y), num_splits=2)
+                opt.step()
+            after.append([p.detach().clone() for p in model.parameters()])
+        for a, b in zip(*after):
+            assert torch.equal(a, b)
+
+    def test_reducers_match_backward_estimator(self):
+        model = _linear_model()
+        x, y = _make_batch(b=8)
+        grads = microbatch_gradients(model, _microbatch_loss_fn(), (x, y), num_splits=4)
+        mean = mean_gradient(grads)
+        var = variance_of_mean(grads)
+        _, gv = backward_with_microbatch_variance(model, _microbatch_loss_fn(), (x, y), num_splits=4)
+        for p in model.parameters():
+            assert torch.allclose(mean[p], p.grad, atol=1e-7)
+            assert torch.allclose(var[p], gv[p], atol=1e-9)
+
+    def test_variance_of_mean_needs_two(self):
+        with pytest.raises(ValueError, match="at least 2"):
+            variance_of_mean([{}])
+
+
+# ---------------------------------------------------------------------------
+# The two estimators share one loss function and one scale
+# ---------------------------------------------------------------------------
+
+class TestSharedLossFunction:
+
+    def test_one_example_per_chunk_equals_exact(self):
+        # With K = b chunks of one example each, the split-batch estimate is the
+        # exact per-example variance divided by b.
+        model = _linear_model()
+        x, y = _make_batch(b=6)
+        exact = ExactVarianceEstimator(dtype=None, exclude_norm=False).estimate(
+            model, _regression_loss, (x, y)
+        )
+        micro = MicrobatchVarianceEstimator(num_splits=6, write_mean_grad=False).estimate(
+            model, _regression_loss, (x, y)
+        )
+        assert set(exact) == set(micro)
+        for p in exact:
+            assert torch.allclose(exact[p], micro[p], rtol=1e-5, atol=1e-8)
+
+    def test_params_restrict_both_estimators(self):
+        model = _linear_model()
+        x, y = _make_batch(b=6)
+        exact = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y), params=[model.bias])
+        micro = MicrobatchVarianceEstimator(num_splits=2).estimate(
+            model, _regression_loss, (x, y), params=[model.bias]
+        )
+        assert set(exact) == set(micro) == {model.bias}
+
+    def test_exact_rejects_foreign_params(self):
         model = _linear_model()
         x, y = _make_batch(b=4)
-        with pytest.raises(ValueError, match="loss_reduction"):
-            backward_with_microbatch_variance(
-                model, _microbatch_loss_fn(), (x, y), num_splits=2, loss_reduction="sum"
+        with pytest.raises(ValueError, match="not a parameter"):
+            ExactVarianceEstimator().estimate(
+                model, _regression_loss, (x, y), params=[nn.Parameter(torch.zeros(2))]
             )
+
+    def test_exact_handles_dict_batches(self):
+        model = _linear_model()
+        x, y = _make_batch(b=5)
+
+        def dict_loss(m, batch):
+            return ((m(batch["x"]) - batch["y"]) ** 2).sum(dim=-1).mean()
+
+        a = ExactVarianceEstimator().estimate(model, dict_loss, {"x": x, "y": y})
+        b = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
+        for p in a:
+            assert torch.allclose(a[p], b[p])
+
+    def test_per_example_scale_conversion(self):
+        s = torch.tensor([0.5, 2.0])
+        assert torch.equal(per_example_variance_from_batch_mean(s, 4), s * 4)
+        with pytest.raises(ValueError):
+            per_example_variance_from_batch_mean(s, 0)
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +508,7 @@ class TestOptimizerIntegration:
         x, y = _make_batch()
 
         ((model(x) - y) ** 2).mean().backward()
-        gv = ExactVarianceEstimator().estimate(model, _loss_one_sample(model), (x, y))
+        gv = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
         before = model.weight.detach().clone()
         opt.step(grad_variances=gv)
         assert not torch.equal(before, model.weight)
@@ -359,7 +542,7 @@ class TestOptimizerIntegration:
         for _ in range(2):
             opt.zero_grad(set_to_none=True)
             ((model(x) - y) ** 2).mean().backward()
-            gv = ExactVarianceEstimator().estimate(model, _loss_one_sample(model), (x, y))
+            gv = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
             opt.step(grad_variances=gv)
 
         sd = opt.state_dict()
@@ -384,7 +567,7 @@ class TestDiagnostics:
         ((model(x) - y) ** 2).mean().backward()
         opt.step()
 
-        gv = ExactVarianceEstimator().estimate(model, _loss_one_sample(model), (x, y))
+        gv = ExactVarianceEstimator().estimate(model, _regression_loss, (x, y))
         report = compare_gate_with_external_variance(opt, gv)
         for key in [
             "mean_internal_s",
@@ -431,15 +614,10 @@ class TestBatchNormHandling:
         x = torch.randn(6, 4)
         y = torch.randn(6, 4)
 
-        def loss_one_sample(params, buffers, sample):
-            xi, yi = sample
-            pred = functional_call(model, (params, buffers), (xi.unsqueeze(0),))
-            return ((pred.squeeze(0) - yi) ** 2).sum()
-
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             # The warning is emitted up front. The per-sample (batch-of-1) forward
             # through train-mode BatchNorm then raises, which is expected.
             with pytest.raises(Exception):
-                ExactVarianceEstimator(exclude_norm=True).estimate(model, loss_one_sample, (x, y))
+                ExactVarianceEstimator(exclude_norm=True).estimate(model, _regression_loss, (x, y))
         assert any("BatchNorm" in str(w.message) for w in caught)
