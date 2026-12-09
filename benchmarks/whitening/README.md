@@ -124,12 +124,13 @@ variation. The experiment measures one update at fixed parameters.
 A rank-one target in a 6-by-6 quadratic stays fixed while both factors of the
 gradient noise rotate. Each factor has standard-deviation multipliers 2 along
 the selected axis and 0.3 orthogonal to it. Curvature is the identity.
-Four development seeds select one of four rates for each angle and method.
+Four development seeds select one of six rates, from 0.003 to 1, for each angle
+and method.
 Entries are the final 50-step mean loss over eight further seeds, 400 steps each.
 
 | Noise angle from target | Coordinate gate | Raw-Gram basis | Centered basis |
 | ---: | ---: | ---: | ---: |
-| 0° | 0.2180 | 0.2096 | 0.2030 |
+| 0° | 0.0938 | 0.0931 | 0.0927 |
 | 45° | **0.0543** | 0.0970 | 0.0830 |
 | 90° | 0.00946 | 0.01123 | **0.00291** |
 
@@ -137,6 +138,10 @@ At 45°, centering improved squared alignment of the leading row axis with the
 true noise axis at step 40 from 0.953 to 0.996. The coordinate gate still
 achieved the lowest loss. Better estimation of noise directions and better
 optimization can come apart.
+
+At 0° all three methods select a rate of 0.3. An earlier grid that stopped at 0.1
+selected its largest rate there and reported 0° losses more than twice as high.
+The 45° and 90° selections did not change.
 
 ![Batch scaling at a fixed checkpoint and rotated gradient noise](geometry.png)
 
