@@ -158,6 +158,8 @@ class SNRMuon(GatedOptimizer):
             adaptive_threshold=adaptive_threshold,
         ))
 
+    update_linearization = "nonlinear"
+
     def geometry(self, p: Tensor, group: Mapping[str, Any]) -> Coordinate:
         return ORTHOGONALIZED if p.ndim == 2 else COORDINATE
 
@@ -217,6 +219,8 @@ class RotatedSNRAdamW(GatedOptimizer):
             freeze=freeze, grokfast=grokfast, mars=mars, schedule_free=schedule_free,
             adaptive_threshold=adaptive_threshold,
         ))
+
+    update_linearization = "none"
 
     def geometry(self, p: Tensor, group: Mapping[str, Any]) -> Coordinate:
         return ROTATED if p.ndim == 2 else COORDINATE
@@ -278,6 +282,8 @@ class SpectralSNRMuon(GatedOptimizer):
             track_stats=track_stats, freeze=freeze, grokfast=grokfast, mars=mars,
             schedule_free=schedule_free, adaptive_threshold=adaptive_threshold,
         ))
+
+    update_linearization = "nonlinear"
 
     def geometry(self, p: Tensor, group: Mapping[str, Any]) -> Coordinate:
         return SPECTRAL if p.ndim == 2 else COORDINATE

@@ -368,10 +368,8 @@ def test_geometry_detection():
     w, b = torch.zeros(4, 3), torch.zeros(4)
     conv = torch.zeros(8, 3, 3, 3)
     assert _is_orthogonalized(w, {"ns_steps": 5}, "auto")
-    assert _is_orthogonalized(w, {"muon_ns_steps": 5}, "auto")
     assert _is_orthogonalized(conv, {"use_muon": True}, "auto")
-    assert not _is_orthogonalized(conv, {"muon_ns_steps": 5}, "auto")   # SNRMuon steps convs per coordinate
-    assert not _is_orthogonalized(conv, {"ns_steps": 5}, "auto")
+    assert not _is_orthogonalized(conv, {"ns_steps": 5}, "auto")   # SNRMuon steps convs per coordinate
     assert not _is_orthogonalized(w, {"use_muon": False, "ns_steps": 5}, "auto")
     assert not _is_orthogonalized(b, {"ns_steps": 5}, "auto")
     assert not _is_orthogonalized(w, {"betas": (0.9, 0.999)}, "auto")

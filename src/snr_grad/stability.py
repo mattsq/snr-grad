@@ -51,9 +51,8 @@ from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 import torch
 from torch import Tensor, nn
 
-from snr_grad.gate import compute_gate, resolve_alpha
-from snr_grad.optim import MARSSNRAdamW, RotatedSNRAdamW, SNRAdamW, SNRMuon, SpectralSNRMuon
-from snr_grad.optim.base import centered_denominator_sq
+from snr_grad.optim import GatedOptimizer
+from snr_grad.optim.moments import Moments, moments
 from snr_grad.activation import ActivationCovarianceSnapshot, DoPr, isolated_activation_capture
 from snr_grad.curvature import CurvatureProxy, ParamDict, preserved_rng
 from snr_grad.variance import tree_batch_size, tree_split
@@ -304,23 +303,18 @@ def _adam_map(
     for group in opt.param_groups:
         if group.get("maximize", False):
             return FrozenUpdateMap("adam", False, "maximize=True is not supported")
-        beta1, beta2 = group["betas"]
-        eps = group["eps"]
-        amsgrad = group.get("amsgrad", False)
         for p in group["params"]:
-            st = opt.state.get(p)
-            if not st or "exp_avg_sq" not in st:
+            view = moments(opt, p)
+            if view is None:
                 continue
-            t = int(st["step"]) + 1  # the probe gradient feeds the *next* step
-            bc1 = 1.0 - beta1 ** t
-            bc2 = 1.0 - beta2 ** t
-            v = st["max_exp_avg_sq"] if amsgrad and "max_exp_avg_sq" in st else st["exp_avg_sq"]
+            t = view.step + 1  # the probe gradient feeds the *next* step
+            bc1 = 1.0 - view.beta1 ** t
             g = at_gradient.get(p) if at_gradient is not None else None
             if g is None or linearization != "one_step":
-                denom = (v / bc2).sqrt() + eps
-                pre = _momentum_factor(beta1, bc1, linearization) / denom
+                denom = view.denom_sq(t).sqrt() + view.eps
+                pre = _momentum_factor(view.beta1, bc1, linearization) / denom
             else:
-                pre = _adam_exact_jacobian(st, v, g.detach(), beta1, beta2, eps, bc1, bc2, amsgrad)
+                pre = _adam_exact_jacobian(view, g.detach(), t)
             scales[p] = pre
             precond_means.append(float(pre.mean()))
     if not scales:
@@ -345,29 +339,22 @@ def _adam_map(
     )
 
 
-def _adam_exact_jacobian(
-    st: Mapping[str, Any],
-    v_state: Tensor,
-    g: Tensor,
-    beta1: float,
-    beta2: float,
-    eps: float,
-    bc1: float,
-    bc2: float,
-    amsgrad: bool,
-) -> Tensor:
-    """Diagonal ``d(m_hat / (sqrt(v_hat) + eps)) / dg`` of the next Adam step at ``g``.
+def _adam_exact_jacobian(view: Moments, g: Tensor, t: int) -> Tensor:
+    """Diagonal ``d(m_hat / (sqrt(v_hat) + eps)) / dg`` of Adam's step ``t`` at ``g``.
 
     Adam is coordinate-wise, so the Jacobian is diagonal and exact (including the
     ``g^2`` dependence of the second moment, which matters early in training when
     the bias-corrected ``v_hat`` gives the new gradient a large weight).
     """
-    m_new = beta1 * st["exp_avg"] + (1.0 - beta1) * g
-    v_new = beta2 * st["exp_avg_sq"] + (1.0 - beta2) * g * g
+    beta1, beta2, eps = view.beta1, view.beta2, view.eps
+    bc1, bc2 = 1.0 - beta1 ** t, 1.0 - beta2 ** t
+    exp_avg_sq = view.memories[0]
+    m_new = beta1 * view.exp_avg + (1.0 - beta1) * g
+    v_new = beta2 * exp_avg_sq + (1.0 - beta2) * g * g
     dv = 2.0 * (1.0 - beta2) * g
-    if amsgrad and "max_exp_avg_sq" in st:
-        use_new = v_new > v_state
-        v_new = torch.maximum(v_state, v_new)
+    if view.second is not exp_avg_sq:  # AMSGrad divides by the running maximum
+        use_new = v_new > view.second
+        v_new = torch.maximum(view.second, v_new)
         dv = torch.where(use_new, dv, torch.zeros_like(dv))
     s = (v_new / bc2).sqrt()
     denom = s + eps
@@ -375,56 +362,35 @@ def _adam_exact_jacobian(
     return (1.0 - beta1) / bc1 / denom - (m_new / bc1) * ds / (denom * denom)
 
 
-def _snr_adamw_map(opt: SNRAdamW, linearization: str, gated: bool) -> FrozenUpdateMap:
+def _gated_map(opt: GatedOptimizer, linearization: str, gated: bool) -> FrozenUpdateMap:
+    """Diagonal map of a gated optimizer whose update is a per-coordinate scaling."""
     scales: dict[Tensor, Tensor] = {}
     gate_sum = 0.0
     gate_n = 0
     for group in opt.param_groups:
-        if group.get("maximize", False):
+        if group["maximize"]:
             return FrozenUpdateMap("snr_adamw", False, "maximize=True is not supported")
-        beta1, beta2 = group["betas"]
-        rho = group["rho"]
-        eps = group["eps"]
-        alpha_value = resolve_alpha(
-            group["alpha"],
-            batch_size=group.get("batch_size"),
-            dataset_size=group.get("dataset_size"),
-        )
-        if group.get("mars") is not None or group.get("schedule_free") is not None:
-            return FrozenUpdateMap(
-                "snr_adamw", False, "no frozen-linear adapter for MARS or schedule-free SNRAdamW")
-        grokfast = group.get("grokfast")
+        grokfast = group["grokfast"]
         grok = 1.0 + grokfast["lamb"] * (1.0 - grokfast["alpha"]) if grokfast is not None else 1.0
         for p in group["params"]:
-            st = opt.state.get(p)
-            if not st or "step" not in st or st.get("frozen", False):
+            view = opt.inspect(p)
+            if view is None or view.frozen:
                 continue
-            t = int(st["step"])
-            bc1_next = 1.0 - beta1 ** (t + 1)
-            bc2_next = 1.0 - beta2 ** (t + 1)
-            if group.get("denominator", "adam") == "centered":
-                # Freeze the temporal estimate. A future externally supplied
-                # minibatch variance is unknown at this checkpoint.
-                denom_sq = centered_denominator_sq(st, group, t + 1)
-            else:
-                denom_sq = st["exp_avg_sq"] / bc2_next
-            denom = denom_sq.sqrt() + eps
-            pre = grok * _momentum_factor(beta1, bc1_next, linearization) / denom
+            t = view.step + 1  # the probe gradient feeds the *next* step
+            # A centered denominator is frozen at its temporal estimate: a future
+            # externally supplied minibatch variance is unknown at this checkpoint.
+            denom = view.denom_sq(t).sqrt() + view.eps
+            pre = grok * _momentum_factor(view.beta1, 1.0 - view.beta1 ** t, linearization) / denom
             if gated:
                 # The gate of the most recent step, from the stored state.
-                m_hat = st["exp_avg"] / (1.0 - beta1 ** t)
-                s_hat = st["exp_grad_var"] / (1.0 - rho ** t)
-                q = compute_gate(
-                    m_hat, s_hat, gate=group["gate"], alpha=alpha_value,
-                    lambda_pop=group["lambda_pop"], gate_eps=group["gate_eps"],
-                )
+                q = opt.gate_for(p)
                 pre = pre * q
                 gate_sum += float(q.sum())
                 gate_n += q.numel()
             scales[p] = pre
     if not scales:
         return FrozenUpdateMap(
-            "snr_adamw", False, "optimizer has no SNRAdamW state yet (take a step first)"
+            "snr_adamw", False, "optimizer has no gated state yet (take a step first)"
         )
     g0 = opt.param_groups[0]
     reason = "internal denominator held fixed (excludes per-step variance overrides)"
@@ -496,10 +462,6 @@ def _dopr_map(
     )
 
 
-_NONLINEAR = (SNRMuon, SpectralSNRMuon)
-_UNSUPPORTED = (RotatedSNRAdamW, MARSSNRAdamW)
-
-
 def frozen_update_map(
     optimizer: Any = None,
     *,
@@ -512,13 +474,15 @@ def frozen_update_map(
 
     Args:
         optimizer: ``None`` (plain gradient), ``torch.optim.SGD``, ``Adam``,
-            ``AdamW``, :class:`SNRAdamW`, or :class:`DoPr` wrapping one of these.
-            Anything else returns an *unsupported* map with a reason; the Muon
-            family is unsupported because its orthogonalized update is nonlinear
-            (use :class:`snr_grad.stability_sim.QuadraticStabilitySimulator`,
-            which replays the real step, instead).
-        gated: For SNRAdamW, include the frozen gate ``q`` (``True``) or report
-            the ungated AdamW-equivalent map (``False``).
+            ``AdamW``, a gated optimizer whose ``linearization`` is ``"diagonal"``
+            (:class:`SNRAdamW` without MARS or schedule-free), or :class:`DoPr`
+            wrapping one of these. Anything else returns an *unsupported* map with
+            a reason; the Muon family is unsupported because its orthogonalized
+            update is nonlinear (use
+            :class:`snr_grad.stability_sim.QuadraticStabilitySimulator`, which
+            replays the real step, instead).
+        gated: For a gated optimizer, include the frozen gate ``q`` (``True``) or
+            report the ungated AdamW-equivalent map (``False``).
         linearization: ``"one_step"`` is the Jacobian of the next update with
             respect to the next gradient (momentum factor ``(1-beta1)/bc1``).
             ``"stationary"`` uses the noise std of a converged momentum EMA,
@@ -539,19 +503,20 @@ def frozen_update_map(
         # at_gradient is a raw gradient; after AP the base sees a different one, so
         # the exact Adam Jacobian is not used under DoPr.
         return _dopr_map(optimizer, base, activation_snapshot)
-    if isinstance(optimizer, _NONLINEAR):
-        return FrozenUpdateMap(
-            type(optimizer).__name__, False,
-            "orthogonalized/polar update is nonlinear; a diagonal Adam linearization "
-            "would be wrong. Use a dual-norm GNS baseline or simulator replay.",
-        )
-    if isinstance(optimizer, _UNSUPPORTED):
-        return FrozenUpdateMap(
-            type(optimizer).__name__, False,
-            "no frozen-linear adapter implemented for this optimizer",
-        )
-    if isinstance(optimizer, SNRAdamW):
-        return _snr_adamw_map(optimizer, linearization, gated)
+    if isinstance(optimizer, GatedOptimizer):
+        kind = optimizer.linearization
+        if kind == "nonlinear":
+            return FrozenUpdateMap(
+                type(optimizer).__name__, False,
+                "orthogonalized/polar update is nonlinear; a diagonal Adam linearization "
+                "would be wrong. Use a dual-norm GNS baseline or simulator replay.",
+            )
+        if kind != "diagonal":
+            return FrozenUpdateMap(
+                type(optimizer).__name__, False,
+                "no frozen-linear adapter implemented for this optimizer or its options",
+            )
+        return _gated_map(optimizer, linearization, gated)
     if isinstance(optimizer, (torch.optim.Adam, torch.optim.AdamW)):
         return _adam_map(optimizer, linearization, at_gradient)
     if isinstance(optimizer, torch.optim.SGD):

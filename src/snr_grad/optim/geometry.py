@@ -47,9 +47,9 @@ def newton_schulz(matrix: Tensor, *, steps: int = 5, eps: float = 1e-7) -> Tenso
 class Coordinate:
     """Per-coordinate moments and an Adam-style step ``q * num / (sqrt(denom) + eps)``."""
 
-    name = "coordinate"
-    #: Whether a per-coordinate external variance (``grad_variances``) describes the moments.
-    external_variance = True
+    #: Where the moments live: ``"coordinate"`` moments index the parameter's entries, so
+    #: per-entry external variances (``grad_variances``) describe them.
+    basis = "coordinate"
     #: Whether the update is one scalar per moment coordinate (needed by Cautious masking).
     per_coordinate_update = True
 
@@ -98,8 +98,7 @@ class Rotated(Coordinate):
     rotated into it.
     """
 
-    name = "rotated"
-    external_variance = False
+    basis = "rotated"
     per_coordinate_update = False
 
     def init_state(self, p: Tensor, g: Tensor, state: MutableMapping[str, Any], group: Mapping[str, Any]) -> None:
@@ -158,8 +157,7 @@ class Spectral(Coordinate):
     Adam ratio (``"adam"``).
     """
 
-    name = "spectral"
-    external_variance = False
+    basis = "spectral"
     per_coordinate_update = False
 
     def init_state(self, p: Tensor, g: Tensor, state: MutableMapping[str, Any], group: Mapping[str, Any]) -> None:

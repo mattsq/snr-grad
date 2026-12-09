@@ -52,6 +52,7 @@ from snr_grad.optim.features import (
     update_freeze_state,
 )
 from snr_grad.optim.geometry import COORDINATE, Coordinate
+from snr_grad.optim.moments import Moments, moments
 
 CONFIGS: dict[str, type] = {
     "freeze": FreezeConfig,
@@ -77,14 +78,6 @@ def centered_update_(x: Tensor, mean: Tensor, variance: Tensor, beta2: float, st
     variance.mul_(1.0 - weight).addcmul_(residual, residual, value=weight * (1.0 - weight))
     if step <= warmup:
         return variance + mean.square()
-    return variance
-
-
-def centered_denominator_sq(state: Mapping[str, Any], group: Mapping[str, Any], step: int) -> Tensor:
-    """The centered denominator (squared) that a step numbered ``step`` would use, from stored state."""
-    variance = state["centered_var"]
-    if step <= group["centered_warmup"]:
-        return variance + state["centered_mean"].square()
     return variance
 
 
@@ -115,6 +108,10 @@ class GatedOptimizer(Optimizer):
 
     #: Whether ``mars.caution`` is available (it needs a per-coordinate update everywhere).
     supports_caution: ClassVar[bool] = False
+    #: How the next update depends on the next gradient once the state is frozen:
+    #: ``"diagonal"`` (a per-coordinate scaling), ``"nonlinear"`` (orthogonalized), or
+    #: ``"none"`` (linear, but no adapter in :func:`snr_grad.frozen_update_map`).
+    update_linearization: ClassVar[str] = "diagonal"
 
     def __init__(self, params: Iterable[Any], defaults: dict[str, Any]) -> None:
         defaults = dict(defaults)
@@ -232,10 +229,10 @@ class GatedOptimizer(Optimizer):
                 if variance.shape != p.shape:
                     raise ValueError(f"{name} shape {tuple(variance.shape)} does not match {tuple(p.shape)}")
                 geometry = self.geometry(p, group)
-                if not geometry.external_variance:
+                if geometry.basis != "coordinate":
                     raise ValueError(
                         f"{name}: {type(self).__name__} keeps the moments of a {tuple(p.shape)} "
-                        f"parameter in a {geometry.name} basis, where a per-coordinate variance "
+                        f"parameter in a {geometry.basis} basis, where a per-coordinate variance "
                         f"does not apply. Leave such parameters out."
                     )
                 if name == "denominator_variances":
@@ -369,6 +366,50 @@ class GatedOptimizer(Optimizer):
                 schedule_free_swap(group, self.state, to_eval=True)
 
     # -- inspection ------------------------------------------------------------------
+
+    @property
+    def linearization(self) -> str:
+        """``update_linearization``, or ``"none"`` when a group uses MARS or schedule-free
+        (their next update also depends on the previous gradient or iterate)."""
+        if self.update_linearization == "diagonal" and any(
+                g.get("mars") is not None or g.get("schedule_free") is not None for g in self.param_groups):
+            return "none"
+        return self.update_linearization
+
+    def inspect(self, p: Tensor) -> Optional[Moments]:
+        """The moments of ``p`` after its last step (None before its first step)."""
+        return moments(self, p)
+
+    @torch.no_grad()
+    def gate_for(self, p: Tensor, variance: Optional[Tensor] = None, *,
+                 gate: Optional[str] = None) -> Optional[Tensor]:
+        """The gate of ``p``'s last step from the stored moments, in the moments' basis.
+
+        Args:
+            variance: A variance of the minibatch mean gradient to use instead of the
+                stored ``s_hat`` (as ``step(grad_variances=...)`` would). Only for
+                parameters whose moments are per coordinate.
+            gate: Another gate type to evaluate instead of the group's.
+
+        ``alpha="finite"`` resolves with the group's ``batch_size`` and ``dataset_size``.
+        Returns None before ``p``'s first step.
+        """
+        view = self.inspect(p)
+        if view is None:
+            return None
+        group = next(g for g in self.param_groups if any(q is p for q in g["params"]))
+        s = view.s_hat
+        if variance is not None:
+            if view.basis != "coordinate":
+                raise ValueError(f"gate_for: the moments of this {tuple(p.shape)} parameter live in a "
+                                 f"{view.basis} basis, where a per-coordinate variance does not apply.")
+            if variance.shape != p.shape:
+                raise ValueError(f"variance shape {tuple(variance.shape)} does not match {tuple(p.shape)}")
+            s = variance.to(s)
+        alpha = resolve_alpha(group["alpha"], batch_size=group.get("batch_size"),
+                              dataset_size=group.get("dataset_size"))
+        return compute_gate(view.m_hat, s, gate=gate or group["gate"], alpha=alpha,
+                            lambda_pop=group["lambda_pop"], gate_eps=group["gate_eps"])
 
     def count_frozen(self) -> tuple[int, int]:
         """``(parameters, elements)`` currently frozen by this optimizer."""

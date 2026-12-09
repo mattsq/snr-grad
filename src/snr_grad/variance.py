@@ -44,7 +44,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Protocol, Sequenc
 import torch
 from torch import Tensor, nn
 
-from snr_grad.gate import GateType, compute_gate, per_sample_variance_term, resolve_alpha
+from snr_grad.gate import GateType, per_sample_variance_term
 
 __all__ = [
     "VarianceEstimator",
@@ -520,8 +520,10 @@ def compare_gate_with_external_variance(
     """Compare the gate computed from internal EMA vs. an external variance estimate.
 
     Answers "would the supplied ``grad_variances`` actually change the gate?" without
-    mutating any optimizer state. Uses the current bias-corrected first moment and the
-    EMA ``s_hat`` already stored on the optimizer.
+    mutating any optimizer state. ``optimizer`` is a gated optimizer; the comparison uses
+    its current bias-corrected first moment and stored ``s_hat``
+    (:meth:`~snr_grad.optim.GatedOptimizer.gate_for`). Parameters whose moments live in
+    a rotated or spectral basis raise ``ValueError``.
 
     Returns a dict with, where defined:
         ``mean_internal_s``, ``mean_external_s``, ``mean_variance_ratio``
@@ -538,37 +540,22 @@ def compare_gate_with_external_variance(
     gate_external_vals: list[Tensor] = []
 
     for group in optimizer.param_groups:
-        beta1 = group["betas"][0]
-        rho = group["rho"]
-        gate_type: GateType = gate if gate is not None else group["gate"]
-        lambda_pop = group["lambda_pop"]
-        gate_eps = group["gate_eps"]
-        alpha_value = resolve_alpha(
-            group["alpha"],
-            batch_size=group.get("batch_size"),
-            dataset_size=group.get("dataset_size"),
-        )
         for p in group["params"]:
             if p not in grad_variances:
                 continue
-            state = optimizer.state.get(p)
-            if not state or "step" not in state:
+            view = optimizer.inspect(p)
+            if view is None:
                 continue
-            step_num = state["step"]
-            bc1 = 1.0 - beta1 ** step_num
-            bc_s = 1.0 - rho ** step_num
-            m_hat = state["exp_avg"] / bc1
-            s_internal = state["exp_grad_var"] / bc_s
+            if view.basis != "coordinate":
+                raise ValueError(
+                    f"{type(optimizer).__name__} keeps the moments of a {tuple(p.shape)} parameter in a "
+                    f"{view.basis} basis, where a per-coordinate variance does not apply; leave it out "
+                    f"of grad_variances."
+                )
+            s_internal = view.s_hat
             s_external = grad_variances[p].to(device=p.device, dtype=s_internal.dtype)
-
-            q_int = compute_gate(
-                m_hat, s_internal, gate=gate_type, alpha=alpha_value,
-                lambda_pop=lambda_pop, gate_eps=gate_eps,
-            )
-            q_ext = compute_gate(
-                m_hat, s_external, gate=gate_type, alpha=alpha_value,
-                lambda_pop=lambda_pop, gate_eps=gate_eps,
-            )
+            q_int = optimizer.gate_for(p, gate=gate)
+            q_ext = optimizer.gate_for(p, s_external, gate=gate)
             internal_vals.append(s_internal.reshape(-1))
             external_vals.append(s_external.reshape(-1))
             gate_internal_vals.append(q_int.reshape(-1))

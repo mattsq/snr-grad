@@ -14,6 +14,7 @@ from snr_grad.optim.features import (
     MARSConfig,
     ScheduleFreeConfig,
 )
+from snr_grad.optim.moments import Moments, moments
 from snr_grad.optim.optimizers import (
     MARSSNRAdamW,
     RotatedSNRAdamW,
@@ -35,4 +36,6 @@ __all__ = [
     "MARSConfig",
     "ScheduleFreeConfig",
     "GateStats",
+    "Moments",
+    "moments",
 ]

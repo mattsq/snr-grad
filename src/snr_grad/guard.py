@@ -24,9 +24,11 @@ Two modes, applied **after** the base optimizer's step:
 * ``"refill"`` (default): ``"cap"``, plus raise the stored second moment wherever
   ``|m_hat| / (sqrt(v_hat) + eps)`` exceeds ``limit``, to the value at which the ratio
   equals ``limit``. The memory is then no longer stale, so the following steps are
-  damped too. This needs Adam-style state (``exp_avg``, ``exp_avg_sq``, ``step``);
-  parameters without it fall back to ``"cap"``. AMSGrad's ``max_exp_avg_sq`` is
-  raised as well.
+  damped too. This needs per-coordinate Adam-style moments, read through
+  :func:`snr_grad.optim.moments.moments` (``torch.optim.Adam`` / ``AdamW`` and the gated
+  optimizers); parameters without them fall back to ``"cap"``, including the matrices
+  of :class:`RotatedSNRAdamW` and :class:`SpectralSNRMuon`, whose moments live in
+  another basis. AMSGrad's ``max_exp_avg_sq`` is raised as well.
 
 The ratio uses the ungated moments, so for the gated SNR optimizers (whose step is
 ``q * m_hat / (sqrt(v_hat) + eps)`` with ``q <= 1``) the refill is a conservative
@@ -71,9 +73,9 @@ over many bounded steps; a per-step guard does not address it (weight decay does
 
 A parameter counts as orthogonalized (``geometry="auto"``) when its group has a
 ``use_muon`` flag set to True (Keller Jordan's ``MuonWithAuxAdam`` and its descendants),
-or, without that flag, is 2-D and its group has a Newton-Schulz setting: ``ns_steps``
-(``torch.optim.Muon``) or ``muon_ns_steps`` (:class:`SNRMuon`, which orthogonalizes only
-2-D parameters). Keller's single-device ``Muon`` has neither key; use
+or, without that flag, is 2-D and its group has a Newton-Schulz setting ``ns_steps``
+(``torch.optim.Muon``, and :class:`SNRMuon`, which orthogonalizes only 2-D
+parameters). Keller's single-device ``Muon`` has no such key; use
 ``geometry="spectral"`` for it. ``geometry="spectral"`` or ``"coordinate"`` forces one
 treatment for every parameter with two or more dimensions. As in Keller's Muon, a 3-D
 parameter is a stack of matrices, each capped on its own, and a parameter with four or
@@ -96,7 +98,7 @@ from typing import Any, Callable, Literal, Optional
 import torch
 from torch import Tensor
 
-from snr_grad.optim.base import centered_denominator_sq
+from snr_grad.optim.moments import moments
 
 GuardMode = Literal["cap", "refill"]
 Geometry = Literal["auto", "coordinate", "spectral"]
@@ -175,28 +177,6 @@ def _unwrap(optimizer: Any) -> Any:
     return optimizer
 
 
-def _adam_moments(state: dict, group: dict) -> Optional[tuple[Tensor, Tensor, float, float, float]]:
-    """``(exp_avg, second_moment, bias_correction1, bias_correction2, eps)``, or None.
-
-    ``second_moment`` is the tensor Adam divides by: ``max_exp_avg_sq`` under AMSGrad,
-    else ``exp_avg_sq``.
-    """
-    if not all(k in state for k in ("exp_avg", "step")) or "betas" not in group:
-        return None
-    beta1, beta2 = group["betas"]
-    t = float(state["step"])
-    if t < 1:
-        return None
-    bc1, bc2 = 1.0 - float(beta1) ** t, 1.0 - float(beta2) ** t
-    if "centered_var" in state:
-        second = centered_denominator_sq(state, group, int(t))
-        return state["exp_avg"], second, bc1, 1.0, float(group["eps"])
-    if "exp_avg_sq" not in state:
-        return None
-    second = state["max_exp_avg_sq"] if group.get("amsgrad", False) and "max_exp_avg_sq" in state else state["exp_avg_sq"]
-    return state["exp_avg"], second, bc1, bc2, float(group.get("eps", 1e-8))
-
-
 def _is_orthogonalized(p: Tensor, group: dict, geometry: str) -> bool:
     """Whether the guard treats ``p`` in spectral norm (see the module docstring)."""
     if p.ndim < 2 or geometry == "coordinate":
@@ -205,7 +185,7 @@ def _is_orthogonalized(p: Tensor, group: dict, geometry: str) -> bool:
         return True
     if "use_muon" in group:
         return bool(group["use_muon"])
-    return p.ndim == 2 and ("ns_steps" in group or "muon_ns_steps" in group)
+    return p.ndim == 2 and "ns_steps" in group
 
 
 def _as_matrices(t: Tensor) -> Tensor:
@@ -244,11 +224,9 @@ def adam_update_overshoot(optimizer: Any) -> dict[Tensor, float]:
     out: dict[Tensor, float] = {}
     for group in base.param_groups:
         for p in group["params"]:
-            mom = _adam_moments(base.state.get(p, {}), group)
-            if mom is None:
-                continue
-            exp_avg, second, bc1, bc2, eps = mom
-            out[p] = float((exp_avg.abs() / bc1).div_((second / bc2).sqrt_().add_(eps)).max())
+            view = moments(base, p)
+            if view is not None and view.basis == "coordinate":
+                out[p] = float(view.update_ratio().max())
     return out
 
 
@@ -313,7 +291,6 @@ class MemoryGuard:
         refilled: list[Tensor] = []
         spectral_ratios: list[Tensor] = []
         rescaled: list[Tensor] = []
-        state_all = self.optimizer.state
         for group in self.optimizer.param_groups:
             lr = float(group["lr"])
             if lr <= 0:
@@ -336,7 +313,7 @@ class MemoryGuard:
                             clipped.append((delta.abs() > bound).sum())
                     delta.clamp_(-bound, bound).add_(anchor)
                 if cfg.mode == "refill" and math.isfinite(cfg.limit):
-                    count = self._refill(state_all.get(p, {}), group, track)
+                    count = self._refill(p, track)
                     if count is not None:
                         refilled.append(count)
         self._snapshot = {}
@@ -404,24 +381,14 @@ class MemoryGuard:
         self._vectors[p] = v
         return sigma
 
-    def _refill(self, state: dict, group: dict, track: bool) -> Optional[Tensor]:
-        mom = _adam_moments(state, group)
-        if mom is None:
+    def _refill(self, p: Tensor, track: bool) -> Optional[Tensor]:
+        """Raise ``p``'s stored denominator so that ``|m_hat| / (sqrt(v_hat) + eps) <= limit``."""
+        view = moments(self.optimizer, p)
+        if view is None or view.basis != "coordinate":
             return None
-        exp_avg, _, bc1, bc2, eps = mom
-        # v needed for |m_hat| / (sqrt(v_hat) + eps) == limit, stored without bias correction.
-        need = exp_avg.abs().mul_(1.0 / (bc1 * self.config.limit)).sub_(eps).clamp_min_(0.0).square_().mul_(bc2)
-        if "centered_var" in state:
-            memory = state["centered_var"]
-            if state["step"] <= group["centered_warmup"]:
-                need.sub_(state["centered_mean"].square())
-        else:
-            memory = state["exp_avg_sq"]
-        count = (need > memory).sum() if track else None
-        torch.maximum(memory, need, out=memory)
-        if "max_exp_avg_sq" in state:
-            torch.maximum(state["max_exp_avg_sq"], need, out=state["max_exp_avg_sq"])
-        return count
+        floor = view.m_hat.abs().div_(self.config.limit).sub_(view.eps).clamp_min_(0.0).square_()
+        count = view.raise_denominator_(floor)
+        return count if track else None
 
 
 class GuardedOptimizer:
