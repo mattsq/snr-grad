@@ -24,7 +24,7 @@ are then compared by the geometric mean, over tasks, of their best metric divide
 best configuration's metric on that task (1.0 = best on every task).
 
 Usage:
-  python benchmark_matrix_defaults.py                 # full run (about 20 minutes on 4 CPUs)
+  python benchmark_matrix_defaults.py                 # full run (about 15 minutes on 4 CPUs)
   python benchmark_matrix_defaults.py --quick         # smoke test
 """
 
@@ -52,7 +52,7 @@ CONFIGS = {
     "snr / 0.95": dict(gate="snr", betas=(0.9, 0.95)),
     "snr / 0.999 (unified)": dict(gate="snr", betas=(0.9, 0.999)),
 }
-LRS = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2]
+LRS = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1]
 TASKS = ["lowrank_rotated", "lowrank_aligned", "teacher_mlp", "noisy_labels", "markov_lm"]
 STEPS = {"lowrank_rotated": 1500, "lowrank_aligned": 1500, "teacher_mlp": 1500,
          "noisy_labels": 1500, "markov_lm": 800}
