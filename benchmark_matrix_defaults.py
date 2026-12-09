@@ -52,7 +52,7 @@ CONFIGS = {
     "snr / 0.95": dict(gate="snr", betas=(0.9, 0.95)),
     "snr / 0.999 (unified)": dict(gate="snr", betas=(0.9, 0.999)),
 }
-LRS = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1]
+LRS = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0]
 TASKS = ["lowrank_rotated", "lowrank_aligned", "teacher_mlp", "noisy_labels", "markov_lm"]
 STEPS = {"lowrank_rotated": 1500, "lowrank_aligned": 1500, "teacher_mlp": 1500,
          "noisy_labels": 1500, "markov_lm": 800}
@@ -179,7 +179,7 @@ class TinyTransformer(nn.Module):
 
 def task_markov_lm(seed: int):
     vocab, length = 16, 32
-    gen = torch.Generator().manual_seed(seed)
+    torch.manual_seed(20_000 + seed)                 # Dirichlet sampling takes no generator
     trans = torch.distributions.Dirichlet(torch.full((vocab,), 0.3)).sample((vocab,))
     trans = trans.clamp_min(1e-6)
     trans = trans / trans.sum(-1, keepdim=True)
