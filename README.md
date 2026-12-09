@@ -88,6 +88,12 @@ gradient can produce a large step. `eps` is added **after** the square root.
 Compared with the original gated optimizer, centering uses one extra
 parameter-shaped buffer. Centered moments use fp32 for fp16/bfloat16 leaves.
 
+![Mean step against gradient SNR for Adam and centered denominators](benchmarks/whitening/centered_mechanism.png)
+
+On synthetic gradients with a known mean and noise level, Adam's mean step stays
+below 1 while the centered step grows with the coordinate's SNR (panel A). Panel
+B shows the jump at the end of `centered_warmup`.
+
 The existing `grad_variances` argument supplies the gate. The new
 `denominator_variances` argument supplies centered scaling after warmup. Each
 accepts the same parameter-to-variance mapping on the **minibatch mean** scale
@@ -105,7 +111,7 @@ opt.step(grad_variances=variances, denominator_variances=variances)
 In `RotatedSNRAdamW`, `basis_statistic="covariance"` fits the left/right axes to
 centered gradient residuals. The default `"second_moment"` uses raw gradients.
 The centered basis and the centered Adam denominator are separate experiments.
-[Paired results and reproduction commands](benchmarks/whitening/README.md)
+[Paired results, figures and reproduction commands](benchmarks/whitening/README.md)
 
 ## Finite-dataset correction
 
@@ -1049,6 +1055,7 @@ python benchmark_mars_snr.py  # MARSSNRAdamW & MARS+Caution vs baselines
 python benchmark_adaptive_threshold.py  # Adaptive vs static gate under regime shifts
 python benchmark_stability_plrf.py      # Stability sensors on PLRF spikes (~50 min; --quick)
 python benchmark_stability_layers.py    # Curvature-proxy fidelity + simulator on an MLP
+python plot_whitening.py                # Figures for the centered-whitening ablations
 ```
 
 ### `benchmark.py` -- Core SNR gating evaluation
