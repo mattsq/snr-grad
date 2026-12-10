@@ -438,4 +438,4 @@ curvature and noise machinery reserved for the noise-driven instabilities it was
 for.
 
 The guard ships as `snr_grad.GuardedOptimizer` / `MemoryGuard` (default: limit 1, refill),
-with `adam_update_overshoot` as the monitor; see the main README.
+with `adam_update_overshoot` as the monitor; see [the memory guard guide](../memory-guard.md).

@@ -19,7 +19,9 @@ low-SNR coordinates for both (0.007 against 0.10 at an SNR of 0.1).
 Panel B shows the warmup switch at an SNR of 3. For the first 50 updates the
 centered arms use the uncentered denominator and match Adam. At update
 51 the ungated centered step rises from 0.95 to 3.1. This is the large step for
-a consistent gradient that the main README warns about.
+a consistent gradient that
+[the optimizer guide](../../docs/optimizers.md#centered-adam-and-independent-variance-probes)
+warns about.
 
 ## Regression
 

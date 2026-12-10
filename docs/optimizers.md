@@ -1,0 +1,253 @@
+# Optimizers and the SNR gate
+
+Part of the [snr-grad documentation](../README.md#documentation).
+
+This page covers the five optimizer classes, the gate they share and its options, and how
+to inspect the gate. The optional stages that every class accepts (freezing, adaptive
+thresholds, Grokfast, MARS and ScheduleFree) are described in
+[Training options](training-options.md). Default values for every option are in the
+[API reference](api.md).
+
+- [The five classes](#the-five-classes)
+- [Gate types](#gate-types)
+- [Finite-dataset correction](#finite-dataset-correction)
+- [Centered Adam and independent variance probes](#centered-adam-and-independent-variance-probes)
+- [Matrix-aware classes](#matrix-aware-classes-experimental-extensions)
+- [When to use which optimizer](#when-to-use-which-optimizer)
+- [Inspecting the gate](#inspecting-the-gate)
+
+## The five classes
+
+The package has five optimizer classes, which differ only in the geometry of the update:
+`SNRAdamW` (per coordinate), `MARSSNRAdamW` (`SNRAdamW` with MARS variance reduction
+switched on), `SNRMuon` (Newton-Schulz orthogonalization), `RotatedSNRAdamW` (a SOAP-style
+eigenbasis) and `SpectralSNRMuon` (an SVD basis). They share one step and one set of
+options. Every option after `lr` is keyword-only, and the optional stages are passed as
+small config objects:
+
+```python
+from snr_grad import (FreezeConfig, GrokfastConfig, MARSConfig, ScheduleFreeConfig,
+                      AdaptiveThresholdConfig, SNRAdamW)
+
+optimizer = SNRAdamW(
+    model.parameters(), lr=3e-4,
+    freeze=FreezeConfig(),                 # stop backward through long-gated parameters
+    grokfast=GrokfastConfig(),             # amplify slow gradient components
+    mars=MARSConfig(),                     # MARS variance reduction
+    schedule_free=ScheduleFreeConfig(),    # iterate averaging instead of an lr schedule
+    adaptive_threshold=AdaptiveThresholdConfig(mode="target_mean_gate"),
+)
+```
+
+Each option accepts its config, a plain dict of the config's fields, or `None` (off, the
+default), and works on every class and in per-group settings. The one exception is
+`MARSConfig(caution=True)`, which needs a per-coordinate update and is rejected by the
+three matrix classes.
+
+## Gate types
+
+The following gate settings are available via the `gate` parameter:
+
+| Gate     | Formula | Notes |
+|----------|---------|-------|
+| `"snr"`  | `m^2 / (m^2 + a*l*s + eps)` | **Default.** Smooth SNR shrinker, robust out of the box |
+| `"soft"` | `relu(m^2 - a*s) / (relu(m^2 - a*s) + l*s + eps)` | Paper Algorithm 1. Has hard threshold floor at `m^2 = a*s` |
+| `"hard"` | `1[m^2 > a*s]` | Binary gate for ablations |
+| `"none"` | `1` | Disable gating for an AdamW or Centered Adam baseline |
+
+Where `m` = bias-corrected first moment, `s` = bias-corrected gradient variance EMA, `a` = alpha, `l` = lambda_pop.
+
+> **Why `"snr"` is the default instead of the paper's `"soft"`:** The soft gate has a hard
+> threshold floor — when `m^2 < alpha * s`, the gate is exactly zero. In practice this can
+> shut down too many parameters, especially in overparameterized models where most gradients
+> are noisy. The SNR gate degrades gracefully: every parameter gets an update proportional to
+> its signal-to-noise ratio, with no cliff. It is also less sensitive to `alpha` and
+> `lambda_pop`, making it easier to use without tuning. Use `gate="soft"` if you want the
+> paper's exact Algorithm 1 formulation.
+
+```python
+optimizer = SNRAdamW(model.parameters(), lr=3e-4, gate="soft")  # paper default
+```
+
+## Finite-dataset correction
+
+For finite datasets, set `alpha="finite"` with dataset metadata to use the leave-one-out coefficient `alpha = b / (n - b)`:
+
+```python
+optimizer = SNRAdamW(
+    model.parameters(),
+    lr=3e-4,
+    alpha="finite",
+    batch_size=128,
+    dataset_size=len(train_dataset),
+)
+```
+
+`alpha` also accepts `"online"` (equivalent to `1.0`, the default) or any numeric value.
+
+## Centered Adam and independent variance probes
+
+`SNRAdamW(denominator="centered")` scales momentum by the temporal standard
+deviation of each minibatch-gradient coordinate. With `betas=(0.95, 0.95)` and
+`gate="none"` this gives the paper's diagonal Centered Adam baseline. Use
+`gate="snr"` to apply the population-risk gate as well. The default denominator
+is `"adam"`. [Paper, Appendix D](https://arxiv.org/html/2610.24839v2#A4)
+
+```python
+opt = SNRAdamW(model.parameters(), lr=3e-4, betas=(0.95, 0.95),
+               denominator="centered", gate="snr", centered_warmup=50)
+loss.backward()
+opt.step()
+```
+
+The centered group fits a mean and a variance on the `beta2` time scale using
+weighted Welford updates. `beta1` controls the update's momentum and `rho`
+controls the gate's residual variance. Matched betas reproduce the centered
+second moment in the paper. The first 50 updates of each parameter use its
+uncentered denominator while fitting all moments. After warmup a very consistent
+gradient can produce a large step. `eps` is added **after** the square root.
+Compared with the original gated optimizer, centering uses one extra
+parameter-shaped buffer. Centered moments use fp32 for fp16/bfloat16 leaves.
+
+![Mean step against gradient SNR for Adam and centered denominators](../benchmarks/whitening/centered_mechanism.png)
+
+On synthetic gradients with a known mean and noise level, Adam's mean step stays
+below 1 while the centered step grows with the coordinate's SNR (panel A). Panel
+B shows the jump at the end of `centered_warmup`.
+
+The existing `grad_variances` argument supplies the gate. The new
+`denominator_variances` argument supplies centered scaling after warmup. Each
+accepts the same parameter-to-variance mapping on the **minibatch mean** scale
+(unbiased per-example variance divided by batch size). Supply either argument,
+or pass one estimate to both. A missing entry uses that parameter's internal
+estimate. Per-step overrides leave the temporal statistics available for the
+next step.
+
+```python
+opt.zero_grad()
+loss, variances = backward_with_microbatch_variance(model, loss_fn, batch, num_splits=4)
+opt.step(grad_variances=variances, denominator_variances=variances)
+```
+
+In `RotatedSNRAdamW`, `basis_statistic="covariance"` fits the left/right axes to
+centered gradient residuals. The default `"second_moment"` uses raw gradients.
+The centered basis and the centered Adam denominator are separate experiments.
+[Paired results, figures and reproduction commands](../benchmarks/whitening/README.md)
+
+Every class accepts the same `denominator` and `centered_warmup` options.
+`grad_variances` and `denominator_variances` describe coordinates, so they apply only to
+parameters whose moments live in the coordinate basis: an entry for a 2-D parameter of
+`RotatedSNRAdamW` or `SpectralSNRMuon` raises `ValueError` before anything is updated.
+
+- With [`mars=MARSConfig()`](training-options.md#mars----variance-reduced-snr-gating) the optimizer centers the corrected gradient `c_t`, which is
+  also what its momentum and gate see. Parameters that skip the MARS correction
+  (`MARSConfig(apply_to_1d=False)`, the default, for 1-D parameters) center the raw
+  gradient.
+- `RotatedSNRAdamW` fits the mean and variance of 2-D parameters in its rotated
+  basis. At each basis change the mean is rotated exactly, and the variance is
+  rotated by the squared rotation, the approximation SOAP uses for the second
+  moment. Other parameters use the `SNRAdamW` centered update. The centered
+  denominator can be combined with either `basis_statistic`.
+
+The repository has no benchmark results for these two combinations yet.
+
+## Matrix-aware classes (experimental extensions)
+
+The four classes besides `SNRAdamW` extend SNR gating to matrix-aware update strategies for 2D weight parameters. Non-2D parameters (biases, norms, vectors) use the standard SNR-gated AdamW update in all of them. The optional stages (Grokfast, MARS, schedule-free, freezing, adaptive thresholds) are options of every class, not separate classes; see [Training options](training-options.md).
+
+### `SNRMuon` -- SNR-gated Muon orthogonalization
+
+Combines SNR gating with Muon-style Newton-Schulz orthogonalization for 2D parameters:
+
+- `gate_placement="after_ns"` (default): `q * Ortho(update)` -- gate the orthogonalized update
+- `gate_placement="before_ns"`: `Ortho(q * update)` -- orthogonalize the gated update
+
+```python
+from snr_grad import SNRMuon
+
+optimizer = SNRMuon(
+    model.parameters(),
+    lr=3e-4,
+    gate="snr",
+    gate_placement="after_ns",
+    ns_steps=5,
+)
+```
+
+### `RotatedSNRAdamW` -- Eigenbasis-rotated SNR gating
+
+SOAP-style optimizer that maintains running estimates of the left and right gradient covariance matrices, periodically computes their eigenbases, and applies SNR gating in the rotated coordinate frame. This allows the gate to operate along the natural axes of gradient variation rather than the parameter axes.
+
+```python
+from snr_grad import RotatedSNRAdamW
+
+optimizer = RotatedSNRAdamW(
+    model.parameters(),
+    lr=1e-3,
+    gate="snr",
+    basis_beta=0.95,            # EMA for covariance tracking
+    basis_update_interval=50,   # re-compute eigenbasis every N steps
+)
+```
+
+`denominator="centered"` replaces the rotated second moment with a centered variance fitted in the same basis (see [Centered Adam](#centered-adam-and-independent-variance-probes)).
+
+### `SpectralSNRMuon` -- SVD-basis SNR gating
+
+Applies SNR gating in the singular value decomposition (SVD) basis of a momentum matrix. Two options control what is gated and how the gated coefficients are used:
+
+| Parameter | Options | Description |
+|-----------|---------|-------------|
+| `coefficients` | `"diagonal"` / `"full"` | Gate per singular value, or gate the full spectral coefficient matrix |
+| `singular_values` | `"adam"` / `"gate"` | Normalise the gated coefficients Adam-style by `sqrt(v_hat)`, or use the gate itself as the singular values |
+
+```python
+from snr_grad import SpectralSNRMuon
+
+optimizer = SpectralSNRMuon(
+    model.parameters(),
+    lr=1e-3,
+    gate="snr",
+    coefficients="diagonal",   # "diagonal" or "full"
+    singular_values="adam",    # "adam" or "gate"
+)
+```
+
+## When to use which optimizer
+
+Benchmarks on synthetic low-rank matrix recovery with anisotropic inputs reveal clear regimes where each method excels:
+
+| Regime | Best method | Why |
+|--------|------------|-----|
+| **Axis-aligned sparsity + anisotropic inputs** | `RotatedSNRAdamW` | Eigenbasis rotation compensates for input covariance mismatch; per-coordinate SNR is confused by correlated gradient noise |
+| **Dense signal (randomly rotated)** | `SNRAdamW` | Signal is distributed across all parameters; per-coordinate gating correctly treats all entries as having signal |
+| **General 2D weights, mild overparameterization** | `SpectralSNRMuon (full)` | Full spectral gating captures cross-singular-value interactions |
+| **High-noise, sparse/stochastic optimization** | `MARSSNRAdamW` | STORM variance reduction lowers the variance of the update direction; optional Caution drops update coordinates that disagree with the current gradient |
+| **Non-2D parameters** | `SNRAdamW` | All matrix-basis methods fall back to SNRAdamW for 1D params |
+
+The matrix-basis optimizers are **preconditioners**: they add value when there is structured sparsity in the gradient covariance eigenbasis. When signal is uniformly distributed across parameters, standard per-coordinate `SNRAdamW` is preferred.
+
+## Inspecting the gate
+
+Enable `track_stats=True` (any class) to inspect gate behaviour after each step (disabled by default to avoid potential device-sync overhead):
+
+```python
+stats = optimizer.last_stats  # GateStats or None
+if stats:
+    print(f"mean gate: {stats.mean_gate:.4f}")
+    print(f"gate range: [{stats.min_gate:.4f}, {stats.max_gate:.4f}]")
+    print(f"mean s_hat: {stats.mean_s_hat:.6f}")
+    print(f"mean m^2: {stats.mean_m2:.6f}")
+    print(f"frozen: {stats.parameters_frozen} params, {stats.elements_frozen} elements")
+```
+
+Every gated optimizer also gives a read-only view of its state:
+
+- `optimizer.inspect(p)` returns a `Moments` view of one parameter (`step`, `beta1`, `beta2`,
+  `eps`, `basis` (`"coordinate"`, `"rotated"` or `"spectral"`), `m_hat`, `s_hat`,
+  `denom_sq()`, `update_ratio()`, ...). `snr_grad.moments(optimizer, p)` gives the same
+  view for `torch.optim.Adam` / `AdamW` (including AMSGrad) and through any wrapper.
+- `optimizer.gate_for(p, variance=None, *, gate=None)` recomputes the gate a parameter
+  would get, from its stored state or from a supplied variance, without changing anything.
+- `optimizer.linearization` says whether the stability tools can linearize the update
+  (`"diagonal"`, `"nonlinear"` or `"none"`).
