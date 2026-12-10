@@ -119,3 +119,12 @@ def test_noise_scale_column_trains_with_gate():
             opt.step()
             losses.append(loss.item())
         assert losses[-1] < losses[0]
+
+
+def test_noise_scale_half_precision_does_not_overflow():
+    for mode in ("column", "matrix"):
+        w = torch.nn.Parameter(torch.zeros(256, 256, dtype=torch.float16))
+        opt = SNRMuon([w], lr=1e-3, gate="none", noise_scale=mode)
+        w.grad = torch.full_like(w, 20.0)
+        opt.step()
+        assert torch.isfinite(w).all() and w.abs().sum() > 0

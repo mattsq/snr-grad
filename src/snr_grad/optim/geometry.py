@@ -100,12 +100,14 @@ class Orthogonalized(Coordinate):
             out = q * newton_schulz(x, steps=group["ns_steps"])
         if mode == "none":
             return out
+        # Reduce in float32: squared sums of half-precision moments overflow.
+        num32, denom32 = num.float(), denom_sq.float()
         if mode == "matrix":
-            return out * (num.norm() / (denom_sq.sum().sqrt() + eps))
-        d = num.square().sum(0).sqrt() / (denom_sq.sum(0).sqrt() + eps)
+            return out * (num32.norm() / (denom32.sum().sqrt() + eps)).to(out.dtype)
+        d = num32.square().sum(0).sqrt() / (denom32.sum(0).sqrt() + eps)
         c = group["noise_scale_clamp"]
         mean = d.mean()
-        return out * torch.minimum(torch.maximum(d, c * mean), mean / c)
+        return out * torch.minimum(torch.maximum(d, c * mean), mean / c).to(out.dtype)
 
 
 class Rotated(Coordinate):
