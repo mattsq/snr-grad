@@ -55,6 +55,7 @@ import torch
 
 import benchmark_matrix_defaults as bmd
 from snr_grad import OptimizerWrapper, SNRAdamW, SNRMuon, SpectralSNRMuon
+from snr_grad.optim.geometry import newton_schulz
 
 
 # ---------------------------------------------------------------------------
@@ -79,9 +80,9 @@ class MatrixOptimizer(torch.optim.Optimizer):
 
     def __init__(self, params, lr: float = 1e-3, *, kind: str = "muon", momentum: float = 0.95,
                  mu2: float = 0.99, clamp_c: float = 0.1, betas=(0.9, 0.95), eps: float = 1e-8,
-                 weight_decay: float = 0.0) -> None:
+                 weight_decay: float = 0.0, ns: str = "quintic") -> None:
         super().__init__(params, dict(lr=lr, kind=kind, momentum=momentum, mu2=mu2, clamp_c=clamp_c,
-                                      betas=betas, eps=eps, weight_decay=weight_decay))
+                                      betas=betas, eps=eps, weight_decay=weight_decay, ns=ns))
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -106,14 +107,16 @@ class MatrixOptimizer(torch.optim.Optimizer):
                     continue
                 scale = 0.2 * math.sqrt(max(p.shape))
                 mu = group["momentum"]
+                ortho = quintic_ns if group["ns"] == "quintic" else \
+                    (lambda x, s=group["ns"]: newton_schulz(x, schedule=s))
                 buf = st.setdefault("m", torch.zeros_like(p))
                 if group["kind"] == "muon":
                     buf.mul_(mu).add_(g)
-                    upd = quintic_ns(g + mu * buf)                       # Nesterov
+                    upd = ortho(g + mu * buf)                       # Nesterov
                 else:
                     mu2 = group["mu2"]
                     buf.lerp_(g, 1 - mu)
-                    o = quintic_ns(buf)
+                    o = ortho(buf)
                     if group["kind"] == "namo":
                         v = st.get("v", torch.zeros((), dtype=p.dtype))
                         v = mu2 * v + (1 - mu2) * g.square().sum()

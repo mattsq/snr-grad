@@ -106,6 +106,9 @@ muon_update_gain()    # 1.2024: the largest Muon step, in units of lr_eff
   `muon_update_gain()`: 1.2024 for the standard coefficients, at any number of
   iterations. The default `spectral_limit=1.25` sits just above that, and the tests
   check that wrapped Muon matches plain Muon exactly.
+  - The relaxed cubic schedule (`SNRMuon(ns_schedule="relaxed_cubic")`,
+    arXiv:2606.00371) reaches 1.3, so raise `spectral_limit` to 1.3 or more with it if
+    its steps should pass untouched.
   - The cap is a safety net for variants whose step can exceed the polar factor:
     row- or element-wise second moments as in NorMuon, gates, custom scalings.
   - `spectral_limit=1.0` enforces the nominal step. Use it with `power_iters=None`:

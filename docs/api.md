@@ -37,6 +37,7 @@ Geometry options:
 | Class | Parameter | Default | Description |
 |-------|-----------|---------|-------------|
 | `SNRMuon` | `ns_steps` | `5` | Newton-Schulz iterations |
+| `SNRMuon` | `ns_schedule` | `"cubic"` | Newton-Schulz polynomials: `"cubic"` (classical `1.5x - 0.5x^3`), `"relaxed_cubic"` (arXiv:2606.00371) or `"quintic"` (Jordan et al.); see [Newton-Schulz schedule](optimizers.md#newton-schulz-schedule-ns_schedule) |
 | `SNRMuon` | `gate_placement` | `"after_ns"` | Gate the orthogonalized update, or orthogonalize the gated one (`"before_ns"`) |
 | `SNRMuon` | `noise_scale` | `"none"` | `"column"` (NAMO-D) or `"matrix"` (NAMO): orthogonalize `m_hat` and scale by `\|m_hat\| / sqrt(sum v_hat)` per column or matrix (see [NAMO noise scale](optimizers.md#namo-noise-scale-noise_scale)) |
 | `SNRMuon` | `noise_scale_clamp` | `0.1` | NAMO-D clamp `c`: column factors stay within `[c * mean, mean / c]` |
@@ -102,7 +103,7 @@ See [Adam memory guard](memory-guard.md) for usage.
 - **`MemoryGuardConfig(limit=1.0, mode="refill", decoupled_weight_decay=None, track_stats=False, spectral_limit=1.25, geometry="auto", spectral_lr_scale=None, power_iters=3)`** -- `mode` is `"refill"` or `"cap"`; `decoupled_weight_decay=None` auto-detects (`torch.optim.Adam` is coupled, everything else decoupled unless the group says otherwise). `spectral_limit` bounds `||delta W||_2 / lr_eff` for orthogonalized (Muon) matrices; `geometry` is `"auto"`, `"spectral"` or `"coordinate"`; `spectral_lr_scale(param, group)` overrides the factor between the group lr and the nominal spectral step; `power_iters=None` computes `||delta W||_2` exactly (SVD) instead of by warm-started power iteration.
 - **`adam_update_overshoot(optimizer)`** -- Per-parameter `max |m_hat| / (sqrt(v_hat) + eps)` from Adam-style state; a free spike monitor.
 - **`adam_reactivation_gain(beta1, beta2, silence=inf, return_ratio=1.0)`** -- The bound `A` on a reactivated coordinate's step, in units of `lr`.
-- **`muon_update_gain(ns_coefficients=(3.4445, -4.7750, 2.0315), steps=5)`** -- The largest singular value of a Muon step, in units of its adjusted lr (1.2024 for the standard coefficients; 1 for a convergent iteration).
+- **`muon_update_gain(ns_coefficients=(3.4445, -4.7750, 2.0315), steps=5)`** -- The largest singular value of a Muon step, in units of its adjusted lr (1.2024 for the standard coefficients; 1.3 for `"relaxed_cubic"`; 1 for a convergent iteration). `ns_coefficients` is one `(a, b, c)`, a list of per-step triples, or a schedule name of `SNRMuon(ns_schedule=...)`.
 
 ## Variance estimation (`snr_grad.variance`)
 

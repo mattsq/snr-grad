@@ -85,6 +85,8 @@ norms are usually trained by AdamW alongside.
    - 1.2024 lr_eff for Jordan's quintic coefficients `(3.4445, -4.7750, 2.0315)`, at any
      number of iterations. The PyTorch docstring's "Uniform(0.5, 1.5)" overstates the
      top.
+   - 1.3 for the relaxed cubic schedule of arXiv:2606.00371 over its five steps
+     (`muon_update_gain("relaxed_cubic")`), which caps each step's cubic at 1.3.
    - 1 for a convergent iteration.
 
    In units of `lr_eff`, every Muon step is about the same size; Muon behaves like a

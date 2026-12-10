@@ -33,7 +33,7 @@ from snr_grad.optim.features import (
     MARSConfig,
     ScheduleFreeConfig,
 )
-from snr_grad.optim.geometry import COORDINATE, Coordinate, Orthogonalized, Rotated, Spectral
+from snr_grad.optim.geometry import COORDINATE, NS_SCHEDULES, Coordinate, Orthogonalized, Rotated, Spectral
 
 Params = Iterable[Any]
 Betas = tuple[float, float]
@@ -121,6 +121,12 @@ class SNRMuon(GatedOptimizer):
     take the :class:`SNRAdamW` step. Moments are per coordinate, so ``grad_variances``
     applies to every parameter.
 
+    ``ns_schedule`` picks the Newton-Schulz polynomials: ``"cubic"`` (the classical
+    ``1.5 x - 0.5 x^3``), ``"relaxed_cubic"`` (the per-step cubic schedule of
+    arXiv:2606.00371, same cost, far closer to orthogonal) or ``"quintic"`` (Jordan et
+    al.'s coefficients, 1.5x the matrix products). See
+    :func:`snr_grad.optim.geometry.newton_schulz`.
+
     ``noise_scale="column"`` (or ``"matrix"``) switches matrices to NAMO-D (or NAMO,
     arXiv:2602.17080): ``NS(m_hat)`` scaled per column (or per matrix) by
     ``||m_hat|| / (sqrt(sum v_hat) + eps)``; the column factors are clamped to within
@@ -133,6 +139,7 @@ class SNRMuon(GatedOptimizer):
         lr: float = 1e-3,
         *,
         ns_steps: int = 5,
+        ns_schedule: Literal["cubic", "relaxed_cubic", "quintic"] = "cubic",
         gate_placement: Literal["after_ns", "before_ns"] = "after_ns",
         noise_scale: Literal["none", "matrix", "column"] = "none",
         noise_scale_clamp: float = 0.1,
@@ -157,7 +164,7 @@ class SNRMuon(GatedOptimizer):
         adaptive_threshold: Option = None,
     ) -> None:
         super().__init__(params, dict(
-            lr=lr, ns_steps=ns_steps, gate_placement=gate_placement, noise_scale=noise_scale,
+            lr=lr, ns_steps=ns_steps, ns_schedule=ns_schedule, gate_placement=gate_placement, noise_scale=noise_scale,
             noise_scale_clamp=noise_scale_clamp, betas=betas, rho=rho, eps=eps,
             gate_eps=gate_eps, weight_decay=weight_decay, gate=gate, lambda_pop=lambda_pop,
             alpha=alpha, batch_size=batch_size, dataset_size=dataset_size, maximize=maximize,
@@ -174,6 +181,7 @@ class SNRMuon(GatedOptimizer):
     def _validate_group(self, group: Mapping[str, Any]) -> None:
         super()._validate_group(group)
         _positive_int(group["ns_steps"], "ns_steps")
+        _choice(group["ns_schedule"], "ns_schedule", NS_SCHEDULES)
         _choice(group["gate_placement"], "gate_placement", ("after_ns", "before_ns"))
         _choice(group["noise_scale"], "noise_scale", ("none", "matrix", "column"))
         if not 0 < group["noise_scale_clamp"] <= 1:

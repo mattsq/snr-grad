@@ -117,6 +117,39 @@ Moonlight's update scale for Muon and NAMO) are listed in the script's docstring
 
 **Output:** `benchmarks/recent_papers.md` (per-task table) and `benchmarks/recent_papers_results.json` (every run)
 
+## `benchmark_muon_ns.py` -- How much orthogonalization Muon needs
+
+Tests the relaxed cubic Newton-Schulz schedule of
+[arXiv:2606.00371](https://arxiv.org/abs/2606.00371) ("cubic5": five cubic steps, ten matrix
+products, coefficients re-derived each step) against the classical cubic `1.5x - 0.5x^3`
+that `SNRMuon` uses and Jordan et al.'s quintic that plain Muon uses (fifteen products),
+in plain Muon, `SNRMuon` and `SNRMuon(noise_scale="column", betas=(0.95, 0.99))`. Tasks,
+learning rates, seeds and scoring are those of `benchmark_recent_papers.py`, whose runs
+of the three base configurations are reused.
+
+Orthogonalization error, relative to the exact polar factor, on the Newton-Schulz inputs
+of the benchmark tasks: classical cubic 0.45 to 0.87, relaxed cubic 0.23 to 0.43, quintic
+0.20 to 0.33. On a 256x1024 Gaussian matrix the relaxed cubic lands every singular value
+in `[0.774, 1.3]` as designed. Measured CPU time follows the flop count: the quintic takes
+about 1.5x as long as either cubic on square matrices and 1.13x on a 1024x4096 matrix.
+
+| Schedule change | vs base |
+|---|---|
+| Muon: quintic to relaxed cubic | 1.002 (tie, at two-thirds of the products) |
+| Muon: quintic to classical cubic | 0.972 |
+| `SNRMuon`: classical cubic to relaxed cubic / quintic | 1.000 / 1.007 |
+| `SNRMuon` column, betas 0.95/0.99: classical cubic to relaxed cubic / quintic | 1.031 / 1.048 |
+
+The paper's claim holds for plain Muon: the cheaper schedule loses nothing against the
+quintic. But more orthogonalization does not help on these tasks. The least orthogonal
+schedule, the classical cubic, is as good or better in every family; in the best
+configuration the gap comes from the two low-rank tasks (7% and 11%), where the classical
+cubic's damping of small singular values seems to help. `SNRMuon` keeps
+`ns_schedule="cubic"`. The relaxed cubic's step bound is 1.3 lr_eff, above the memory
+guard's default `spectral_limit=1.25` (quintic 1.2024, classical cubic 1).
+
+**Output:** `benchmarks/muon_ns.md` (diagnostics and per-task table) and `benchmarks/muon_ns_results.json` (every run)
+
 ## `benchmark_mars_snr.py` -- MARS & Cautious SNR evaluation
 
 Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Every arm uses the same learning rate (0.1) over five seeds; no rate is tuned per arm. Mean final test MSE, against an irreducible 9: AdamW 45.5, SNRAdamW 32.3, MARSSNRAdamW 30.8, and MARSSNRAdamW with Caution 28.5. Caution gave the lowest test MSE on all five seeds. An earlier version multiplied the stored momentum by the caution mask instead of masking the update; that version gave 34.6, worse than MARSSNRAdamW without Caution.

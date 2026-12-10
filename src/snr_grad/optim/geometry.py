@@ -18,6 +18,7 @@ geometry's coordinates.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping, MutableMapping
 
 import torch
@@ -29,8 +30,67 @@ FIRST_ORDER = ("exp_avg", "centered_mean")
 SECOND_ORDER = ("exp_grad_var", "exp_avg_sq", "centered_var")
 
 
-def newton_schulz(matrix: Tensor, *, steps: int = 5, eps: float = 1e-7) -> Tensor:
-    """Approximate the semi-orthogonal factor ``U V^T`` of ``matrix`` by Newton-Schulz iteration."""
+#: Jordan et al.'s quintic Newton-Schulz coefficients ``(a, b, c)`` (Muon's default).
+QUINTIC_COEFFICIENTS = (3.4445, -4.7750, 2.0315)
+#: Coefficients ``(a, b, c)`` of the classical, convergent cubic Newton-Schulz iteration.
+CUBIC_COEFFICIENTS = (1.5, -0.5, 0.0)
+NS_SCHEDULES = ("cubic", "relaxed_cubic", "quintic")
+
+
+def relaxed_cubic_coefficients(
+    steps: int = 5, *, lower: float = 7e-3, peak: float = 1.3, target: float = 0.7,
+) -> list[tuple[float, float, float]]:
+    """Per-step coefficients of the relaxed cubic Newton-Schulz schedule (arXiv:2606.00371).
+
+    Step ``t`` applies ``x <- a_t x + b_t x^3`` with the cubic that peaks at ``peak`` and
+    takes equal values at the ends of the current worst-case interval ``[l_t, r_t]``
+    (``l_0 = lower``, ``r_0 = 1``, then ``r_t = peak``), so ``l_{t+1} = f_t(l_t)`` is as
+    large as possible. With the paper's ``lower = 7e-3`` and ``peak = 1.3``, five steps lift
+    every singular value in ``[7e-3, 1]`` into ``[0.774, 1.3]`` with ten matrix products
+    (the paper's "cubic5"), where five quintic steps take fifteen.
+
+    The paper defines the schedule until the lower bound reaches the relaxed band
+    (``l_t >= target``). Steps after that use the classical cubic ``(1.5, -0.5)``, which
+    pulls ``[target, peak]`` toward 1 instead of on toward ``peak``.
+    """
+    out: list[tuple[float, float, float]] = []
+    lo, hi = float(lower), 1.0
+    for _ in range(steps):
+        if lo >= target:
+            out.append(CUBIC_COEFFICIENTS)
+            continue
+        alpha = math.sqrt(3.0 / (hi * hi + hi * lo + lo * lo))
+        a, b = 1.5 * peak * alpha, -0.5 * peak * alpha ** 3
+        out.append((a, b, 0.0))
+        lo, hi = a * lo + b * lo ** 3, peak
+    return out
+
+
+def ns_coefficients(schedule: str, steps: int) -> list[tuple[float, float, float]]:
+    """Per-step ``(a, b, c)`` of a named Newton-Schulz schedule (see :func:`newton_schulz`)."""
+    if schedule == "cubic":
+        return [CUBIC_COEFFICIENTS] * steps
+    if schedule == "quintic":
+        return [QUINTIC_COEFFICIENTS] * steps
+    if schedule == "relaxed_cubic":
+        return relaxed_cubic_coefficients(steps)
+    raise ValueError(f"Unknown Newton-Schulz schedule {schedule!r}; expected one of {NS_SCHEDULES}.")
+
+
+def newton_schulz(matrix: Tensor, *, steps: int = 5, eps: float = 1e-7, schedule: str = "cubic") -> Tensor:
+    """Approximate the semi-orthogonal factor ``U V^T`` of ``matrix`` by Newton-Schulz iteration.
+
+    The matrix is divided by its Frobenius norm, so its singular values lie in ``(0, 1]``,
+    and each step applies an odd polynomial ``a x + b x^3 + c x^5`` to every singular value:
+
+    * ``"cubic"``: the classical ``(1.5, -0.5, 0)``; converges to 1 but slowly from small
+      singular values (each step multiplies them by at most 1.5). Two matrix products a step.
+    * ``"relaxed_cubic"``: the per-step cubic schedule of arXiv:2606.00371
+      (:func:`relaxed_cubic_coefficients`); maps ``[7e-3, 1]`` into ``[0.77, 1.3]`` in five
+      steps. Two matrix products a step.
+    * ``"quintic"``: Jordan et al.'s ``(3.4445, -4.7750, 2.0315)``; maps singular values into
+      about ``[0.7, 1.2]``. Three matrix products a step.
+    """
     if matrix.ndim != 2:
         raise ValueError("newton_schulz expects a 2-D tensor.")
     m = matrix
@@ -38,9 +98,15 @@ def newton_schulz(matrix: Tensor, *, steps: int = 5, eps: float = 1e-7) -> Tenso
     if transposed:
         m = m.t()
     y = m / (m.norm() + eps)
-    eye = torch.eye(y.shape[1], dtype=y.dtype, device=y.device)
-    for _ in range(steps):
-        y = 0.5 * y @ (3.0 * eye - y.transpose(0, 1) @ y)
+    if schedule == "cubic":
+        eye = torch.eye(y.shape[1], dtype=y.dtype, device=y.device)
+        for _ in range(steps):
+            y = 0.5 * y @ (3.0 * eye - y.transpose(0, 1) @ y)
+    else:
+        for a, b, c in ns_coefficients(schedule, steps):
+            gram = y.transpose(0, 1) @ y
+            poly = b * gram + c * gram @ gram if c else b * gram
+            y = a * y + y @ poly
     return y.t() if transposed else y
 
 
@@ -85,7 +151,8 @@ class Orthogonalized(Coordinate):
     column second moments.
 
     ``gate_placement="after_ns"`` gates the orthogonalized matrix,
-    ``"before_ns"`` orthogonalizes the gated one.
+    ``"before_ns"`` orthogonalizes the gated one. ``ns_schedule`` picks the Newton-Schulz
+    polynomials (:func:`newton_schulz`).
     """
 
     per_coordinate_update = False
@@ -93,11 +160,12 @@ class Orthogonalized(Coordinate):
     def direction(self, q: Tensor, num: Tensor, denom_sq: Tensor, group: Mapping[str, Any]) -> Tensor:
         eps = group["eps"]
         mode = group.get("noise_scale", "none")
+        schedule = group.get("ns_schedule", "cubic")
         x = num / (denom_sq.sqrt() + eps) if mode == "none" else num
         if group["gate_placement"] == "before_ns":
-            out = newton_schulz(q * x, steps=group["ns_steps"])
+            out = newton_schulz(q * x, steps=group["ns_steps"], schedule=schedule)
         else:
-            out = q * newton_schulz(x, steps=group["ns_steps"])
+            out = q * newton_schulz(x, steps=group["ns_steps"], schedule=schedule)
         if mode == "none":
             return out
         # Reduce in float32: squared sums of half-precision moments overflow.
