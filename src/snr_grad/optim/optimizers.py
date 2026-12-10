@@ -71,6 +71,7 @@ class SNRAdamW(GatedOptimizer):
         *,
         betas: Betas = (0.9, 0.999),
         rho: float = 0.99,
+        grad_variance_smoothing: Optional[float] = None,
         eps: float = 1e-8,
         gate_eps: float = 1e-12,
         weight_decay: float = 0.0,
@@ -90,7 +91,8 @@ class SNRAdamW(GatedOptimizer):
         adaptive_threshold: Option = None,
     ) -> None:
         super().__init__(params, dict(
-            lr=lr, betas=betas, rho=rho, eps=eps, gate_eps=gate_eps, weight_decay=weight_decay,
+            lr=lr, betas=betas, rho=rho,
+            grad_variance_smoothing=grad_variance_smoothing, eps=eps, gate_eps=gate_eps, weight_decay=weight_decay,
             gate=gate, lambda_pop=lambda_pop, alpha=alpha, batch_size=batch_size,
             dataset_size=dataset_size, maximize=maximize, denominator=denominator,
             centered_warmup=centered_warmup, track_stats=track_stats, freeze=freeze,
@@ -145,6 +147,7 @@ class SNRMuon(GatedOptimizer):
         noise_scale_clamp: float = 0.1,
         betas: Betas = (0.9, 0.999),
         rho: float = 0.99,
+        grad_variance_smoothing: Optional[float] = None,
         eps: float = 1e-8,
         gate_eps: float = 1e-12,
         weight_decay: float = 0.0,
@@ -165,7 +168,8 @@ class SNRMuon(GatedOptimizer):
     ) -> None:
         super().__init__(params, dict(
             lr=lr, ns_steps=ns_steps, ns_schedule=ns_schedule, gate_placement=gate_placement, noise_scale=noise_scale,
-            noise_scale_clamp=noise_scale_clamp, betas=betas, rho=rho, eps=eps,
+            noise_scale_clamp=noise_scale_clamp, betas=betas, rho=rho,
+            grad_variance_smoothing=grad_variance_smoothing, eps=eps,
             gate_eps=gate_eps, weight_decay=weight_decay, gate=gate, lambda_pop=lambda_pop,
             alpha=alpha, batch_size=batch_size, dataset_size=dataset_size, maximize=maximize,
             denominator=denominator, centered_warmup=centered_warmup, track_stats=track_stats,
@@ -211,6 +215,7 @@ class RotatedSNRAdamW(GatedOptimizer):
         basis_statistic: Literal["second_moment", "covariance"] = "second_moment",
         betas: Betas = (0.9, 0.95),
         rho: float = 0.99,
+        grad_variance_smoothing: Optional[float] = None,
         eps: float = 1e-8,
         gate_eps: float = 1e-12,
         weight_decay: float = 0.0,
@@ -231,7 +236,8 @@ class RotatedSNRAdamW(GatedOptimizer):
     ) -> None:
         super().__init__(params, dict(
             lr=lr, basis_beta=basis_beta, basis_update_interval=basis_update_interval,
-            basis_statistic=basis_statistic, betas=betas, rho=rho, eps=eps, gate_eps=gate_eps,
+            basis_statistic=basis_statistic, betas=betas, rho=rho,
+            grad_variance_smoothing=grad_variance_smoothing, eps=eps, gate_eps=gate_eps,
             weight_decay=weight_decay, gate=gate, lambda_pop=lambda_pop, alpha=alpha,
             batch_size=batch_size, dataset_size=dataset_size, maximize=maximize,
             denominator=denominator, centered_warmup=centered_warmup, track_stats=track_stats,
@@ -275,6 +281,7 @@ class SpectralSNRMuon(GatedOptimizer):
         coefficients: Literal["diagonal", "full"] = "diagonal",
         betas: Betas = (0.9, 0.95),
         rho: float = 0.99,
+        grad_variance_smoothing: Optional[float] = None,
         eps: float = 1e-8,
         gate_eps: float = 1e-12,
         weight_decay: float = 0.0,
@@ -295,7 +302,8 @@ class SpectralSNRMuon(GatedOptimizer):
     ) -> None:
         super().__init__(params, dict(
             lr=lr, momentum=momentum, singular_values=singular_values, coefficients=coefficients,
-            betas=betas, rho=rho, eps=eps, gate_eps=gate_eps, weight_decay=weight_decay, gate=gate,
+            betas=betas, rho=rho,
+            grad_variance_smoothing=grad_variance_smoothing, eps=eps, gate_eps=gate_eps, weight_decay=weight_decay, gate=gate,
             lambda_pop=lambda_pop, alpha=alpha, batch_size=batch_size, dataset_size=dataset_size,
             maximize=maximize, denominator=denominator, centered_warmup=centered_warmup,
             track_stats=track_stats, freeze=freeze, grokfast=grokfast, mars=mars,

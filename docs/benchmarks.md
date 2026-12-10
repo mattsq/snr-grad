@@ -33,7 +33,7 @@ Contents:
 - Core gate: [`benchmark.py`](#benchmarkpy----core-snr-gating-evaluation)
 - Optimizer classes: [`benchmark_muon.py`](#benchmark_muonpy----snrmuon-hybrid-evaluation), [`benchmark_spectral.py`](#benchmark_spectralpy----spectral--rotated-optimizer-evaluation), [`benchmark_hard.py`](#benchmark_hardpy----low-rank-matrix-recovery-stress-test), [`benchmark_matrix_defaults.py`](#benchmark_matrix_defaultspy----defaults-of-the-rotated-and-spectral-classes)
 - Training options: [`benchmark_mars_snr.py`](#benchmark_mars_snrpy----mars--cautious-snr-evaluation), [`benchmark_adaptive_threshold.py`](#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts), [`benchmark_freeze.py`](#benchmark_freezepy----freezing-low-snr-parameters), [`benchmark_grokfast.py` and `benchmark_regimes.py`](#benchmark_grokfastpy-and-benchmark_regimespy----grokfast-and-the-data-regime), [`benchmark_schedulefree.py`](#benchmark_schedulefreepy----schedule-free-snradamw), [`benchmark_schedulefree_decay.py`](#benchmark_schedulefree_decaypy----weight-decay-at-y-or-z)
-- Variance estimation: [`benchmark_variance_estimators.py`](#benchmark_variance_estimatorspy----variance-backend-comparison)
+- Variance estimation: [`benchmark_variance_estimators.py`](#benchmark_variance_estimatorspy----variance-backend-comparison), [`benchmark_accumulation_variance.py`](#benchmark_accumulation_variancepy----gate-variance-from-gradient-accumulation)
 - DoPr: [`benchmark_dopr.py` and `benchmark_dopr_existing.py`](#benchmark_doprpy-and-benchmark_dopr_existingpy----double-preconditioning)
 - Stability sensing: [`benchmark_stability_plrf.py` and `benchmark_stability_layers.py`](#benchmark_stability_plrfpy-and-benchmark_stability_layerspy----curvature-aware-stability-sensing)
 - Memory guard: studies E9 to E11 in [`studies/stability_study`](../studies/stability_study/README.md)
@@ -186,6 +186,41 @@ The internal EMA estimates variance *over time* via `s_t = rho*s_{t-1} + (1-rho)
 **Takeaway:** the EMA is a good, cheap default on stationary problems; an exact or microbatch within-batch estimate earns its cost precisely when the gradient distribution is non-stationary (drifting targets, abrupt switches, fast curriculum/schedule changes, strong transients) -- and a staleness-triggered controller can spend that cost only when it pays off. The cleaner research framing is **adaptive variance freshness**, not "better variance estimation."
 
 **Output:** `benchmarks/benchmark_variance_{stationary,drift,switch}_{curves,summary}.png`, `benchmark_variance_staleness.png`
+
+## `benchmark_accumulation_variance.py` -- Gate variance from gradient accumulation
+
+Asks whether the variance of the `K` microbatch gradients of an accumulation loop should
+replace the internal moving average in the gate. It runs `SNRAdamW` and
+`SNRMuon(noise_scale="column", betas=(0.95, 0.99))` on the five tasks of
+`benchmark_matrix_defaults.py` plus the drifting and switching regressions of
+`benchmark_variance_estimators.py` (scored over the last 300 steps, or the 300 steps after
+the switch), with 8 learning rates and 3 seeds, batch 32 per step in every arm. The
+variance comes from the internal average (`ema`), from `K` = 2, 4 or 8 microbatches each
+step (`accum K`), or from those estimates averaged by `grad_variance_smoothing`
+(`accum K, smooth r`). About 40 minutes on 4 CPUs.
+
+Error relative to `ema` (geometric mean over the task group; below 1 is better):
+
+| Source | `SNRAdamW`, stationary | `SNRAdamW`, drift and switch | `SNRMuon` column, stationary | `SNRMuon` column, drift and switch |
+|---|---|---|---|---|
+| accum 2 | 1.026 | 0.865 | 1.092 | 0.989 |
+| accum 4 | 1.034 | 0.618 | 1.062 | 0.904 |
+| accum 8 | 1.006 | 0.568 | 1.048 | 0.889 |
+| accum 4, smooth 0.9 | 0.982 | 0.525 | 1.012 | 0.772 |
+| accum 8, smooth 0.9 | 0.982 | **0.503** | 1.009 | **0.762** |
+| accum 4, smooth 0.99 | **0.980** | 0.873 | **0.992** | 0.825 |
+
+- A fresh estimate each step is too noisy for stationary tasks, as in
+  `benchmark_variance_estimators.py`, and the noise grows as `K` shrinks.
+- Smoothing with 0.9 keeps the within-batch estimate's immunity to drift and removes most
+  of its noise. The switch gain holds in every seed (error 0.19-0.43x of `ema` for
+  `SNRAdamW`, 0.56-0.82x for `SNRMuon`); on the drifting target alone the seed errors
+  overlap, but every seed improves (0.90-0.98x).
+- Smoothing with 0.99 is slightly better on stationary tasks and lags after a switch.
+- Runs took 2-4 times longer here because each microbatch is a separate call on a tiny CPU
+  model. In a real accumulation loop the `K` backward passes already happen.
+
+**Output:** `benchmarks/accumulation_variance.md`, `benchmarks/accumulation_variance_results.json`
 
 ## `benchmark_adaptive_threshold.py` -- Adaptive vs static gate under regime shifts
 

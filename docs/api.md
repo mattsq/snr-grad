@@ -14,6 +14,7 @@ validated the same way.
 | `lr` | `float` | `1e-3` | Learning rate |
 | `betas` | `tuple[float, float]` | `(0.9, 0.999)`; `(0.9, 0.95)` for the rotated and spectral classes | Adam moment coefficients |
 | `rho` | `float` | `0.99` | EMA coefficient for gradient variance |
+| `grad_variance_smoothing` | `float \| None` | `None` | Moving-average coefficient for `step(grad_variances=...)` entries; the average also gates steps without an entry (see [Variance from accumulation and data parallelism](variance-estimation.md#variance-from-gradient-accumulation-and-data-parallelism)) |
 | `eps` | `float` | `1e-8` | Adam denominator epsilon |
 | `gate_eps` | `float` | `1e-12` | Gate denominator epsilon |
 | `weight_decay` | `float` | `0.0` | Decoupled weight decay |
@@ -119,6 +120,8 @@ Every estimator takes `loss_fn(model, batch) -> scalar loss averaged over exampl
 - **`per_example_variance_from_batch_mean(s, batch_size)`** -- Converts the `grad_variances` scale to the per-example scale.
 - **`per_sample_grad_variances(model, loss_one_sample_fn, batch, *, params, buffers, chunk_size)`** -- Low-level exact per-example variance via `torch.func`, for a loss already written as `loss(params, buffers, example)`.
 - **`compare_gate_with_external_variance(optimizer, grad_variances)`** -- Diagnostic: how an external variance estimate would change the gate.
+- **`GradientAccumulationVariance(params)`** (`snr_grad.parallel_variance`) -- Call `.observe()` after each microbatch backward of an accumulation loop, then `.variances(scale=1.0)` for the variance of the accumulated `.grad` (pass a `GradScaler`'s scale to undo loss scaling).
+- **`DataParallelVariance(process_group=None)`** (`snr_grad.parallel_variance`) -- A `DistributedDataParallel` comm hook (`.attach(ddp_model)`) that also all-reduces squared gradients; `.variances(scale=1.0)` after the backward gives the variance of the averaged `.grad` (pass a `GradScaler`'s scale to undo loss scaling). `.enabled = False` falls back to a plain mean all-reduce.
 
 ## Double preconditioning (`snr_grad.activation`)
 

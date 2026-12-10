@@ -43,8 +43,8 @@ Limitations (see docs/variance-estimation.md for details):
 * Microbatch variance is biased if the chunks are not comparable (e.g. strong
   augmentation differences or stateful layers), and underestimates the noise if
   correlated rows are spread across chunks (pass ``group_ids``).
-* Variance estimates are local to the current process; distributed aggregation is
-  out of scope for this module.
+* Variance estimates are local to the current process. For data-parallel training see
+  :class:`snr_grad.DataParallelVariance` in :mod:`snr_grad.parallel_variance`.
 """
 
 from __future__ import annotations

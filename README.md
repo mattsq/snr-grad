@@ -59,7 +59,7 @@ The default gate, `gate="snr"`, is a smooth shrinker that is robust out of the b
 | **Grokfast** | Amplifies slow gradient components before the moments and the gate. | `grokfast=GrokfastConfig()` | [Training options](docs/training-options.md#grokfast----slow-gradient-pre-amplification) |
 | **MARS** | Variance-reduced (STORM) gradient with clipping and optional Caution masking. | `mars=MARSConfig()` | [Training options](docs/training-options.md#mars----variance-reduced-snr-gating) |
 | **ScheduleFree** | Iterate averaging in place of a learning-rate schedule. | `schedule_free=ScheduleFreeConfig()` | [Training options](docs/training-options.md#schedulefree----iterate-averaging-without-lr-schedules) |
-| **Variance estimation** | Exact (per-example) or cheap (split-batch) gradient variance that replaces the gate's internal estimate for a step, and a check of whether it would change the gate. | `ExactVarianceEstimator`, `backward_with_microbatch_variance`, `compare_gate_with_external_variance` | [Variance estimation](docs/variance-estimation.md) |
+| **Variance estimation** | Exact (per-example), split-batch, accumulation or data-parallel gradient variance that replaces the gate's internal estimate, optionally smoothed, and a check of whether it would change the gate. | `ExactVarianceEstimator`, `backward_with_microbatch_variance`, `GradientAccumulationVariance`, `DataParallelVariance`, `grad_variance_smoothing`, `compare_gate_with_external_variance` | [Variance estimation](docs/variance-estimation.md) |
 | **Activation preconditioning (DoPr)** | Conditions each layer's gradient on the inverse covariance of its input activations, to reduce test-time feedback in rollouts. Works with any optimizer. | `DoPr`, `ActivationPreconditioner` | [DoPr](docs/dopr.md) |
 | **Memory guard** | Bounds the oversized step Adam takes when a quiet coordinate's gradient returns, and the spectral-norm step of Muon-style optimizers. Works with `torch.optim` optimizers too. | `GuardedOptimizer`, `MemoryGuard`, `adam_update_overshoot` | [Memory guard](docs/memory-guard.md) |
 | **Stability sensing** | Read-only, curvature-aware noise measures at a checkpoint, and a simulator of loss excursions from that checkpoint. No controller is shipped. | `StabilityProbe`, `QuadraticStabilitySimulator`, `GGNCurvature` | [Stability sensing](docs/stability-sensing.md) |
@@ -154,6 +154,11 @@ synthetic tasks and small models.
   on drifting or switching targets, exact or microbatch variance cuts tracking error by
   about 14-24% against the internal EMA. On a stationary target the EMA is already well
   calibrated.
+- **Accumulation variance**
+  ([`benchmark_accumulation_variance.py`](docs/benchmarks.md#benchmark_accumulation_variancepy----gate-variance-from-gradient-accumulation)):
+  the variance across 8 accumulated microbatches, smoothed with `grad_variance_smoothing=0.9`,
+  ties the internal EMA on five stationary tasks and halves `SNRAdamW`'s error on drifting
+  and switching targets (0.76x for `SNRMuon`), at no extra backward compute.
 - **Adaptive thresholds**
   ([`benchmark_adaptive_threshold.py`](docs/benchmarks.md#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts)):
   a cap on the active fraction with an absolute SNR floor is the first adaptive
@@ -211,7 +216,7 @@ Background and research material:
 
 This package implements the **diagonal SNR / population-risk gated AdamW update** (Algorithm 1 from the paper) along with experimental extensions to matrix-aware gating strategies (rotated eigenbasis, SVD-basis, and Muon-style orthogonalization). It does not implement:
 
-- Distributed aggregation of variance across ranks (estimates are process-local)
+- Distributed aggregation of the internal statistics across ranks (`DataParallelVariance` measures the variance across data-parallel ranks; other estimators are process-local)
 - Multi-epoch total-variation corrections for replayed batches
 - The full leave-one-out estimator pipeline (only the derived diagonal gate is implemented)
 
