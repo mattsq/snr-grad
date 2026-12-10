@@ -3,7 +3,8 @@
 A short survey made after study E8 found that tiny Adam-trained LMs show no noise-driven
 spikes. The aim was to understand Adam-specific mechanisms. Claims below are as reported
 by the cited papers, mostly from abstracts and HTML full texts, and have not been
-independently re-derived except where noted.
+independently re-derived except where noted. Entries marked *(Dec 2026)* were added in a
+later literature review and did not inform E9 or E10.
 
 ## Mechanisms in the literature
 
@@ -35,6 +36,22 @@ independently re-derived except where noted.
 
   Spikes are more likely with depth and large batches; lowering the learning rate or
   the batch size and skipping batches help.
+
+- **How long the second-moment memory should be.** *(Dec 2026)*
+  - Kim, *Second-Moment Memory in Coordinatewise Adam*
+    ([arXiv:2608.15824](https://arxiv.org/abs/2608.15824)). Long second-moment memory
+    can slow progress towards the optimum even when the gradient noise has finite
+    variance. For a two-point oracle, the expected positive normalized update after the
+    initialization transient is `O(M2^(-1/2))`, with memory length
+    `M2 = 1/(1-beta2)`, and the paper turns this into a lower bound of the same order
+    on a smooth convex problem. This is a slowdown from stale memory rather than a spike,
+    but it is the same memory that the guard bounds.
+  - Sahu et al., *Adapt or Forget: Provable Tradeoffs Between Adam and SGD in
+    Nonstationary Optimization* ([arXiv:2605.04269](https://arxiv.org/abs/2605.04269)).
+    Under a drifting objective, Adam's tracking error splits into initialization, drift,
+    first-moment tracking error (set by `beta1`) and preconditioner perturbation (set by
+    `beta2`). Averaging and preconditioning help when noise dominates; when drift
+    dominates, stale moments can let plain SGD track better.
 
 - **(beta1, beta2) phase diagram and "core-wall" geometry.** *Beyond Quadratic Loss: The
   Stability Phase Diagram of Adam* ([arXiv:2609.18314](https://arxiv.org/abs/2609.18314)).

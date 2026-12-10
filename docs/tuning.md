@@ -34,6 +34,7 @@ Empirical results from controlled sweeps on sparse linear regression (d=200, k=5
 - **Soft gate:** best at `rho` = 0.995. Slight degradation at 0.999 suggests over-smoothing.
 - **SNR gate:** monotonically improves up to `rho` = 0.999 in stationary settings.
 - Under distribution shift, `rho` = 0.999 takes ~250 steps to re-adapt vs ~50 for `rho` = 0.95. Choose lower `rho` if non-stationarity is expected.
+- Two 2026 papers on Adam's `beta2` point the same way for a memory of this kind. *Adapt or Forget* ([arXiv:2605.04269](https://arxiv.org/abs/2605.04269)) shows a noise-drift tradeoff: long averaging helps when noise dominates and hurts when the objective drifts. *Second-Moment Memory in Coordinatewise Adam* ([arXiv:2608.15824](https://arxiv.org/abs/2608.15824)) shows that a long second-moment memory can slow progress even with finite-variance noise. Both are about Adam's `beta2`, not the gate's `rho`, so they support the advice above by analogy only. See also the [Adam spikes notes](adam-spikes-literature.md).
 
 ### `alpha="finite"` (finite-dataset correction)
 
