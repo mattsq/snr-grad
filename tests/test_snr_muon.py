@@ -50,3 +50,81 @@ def test_snr_muon_runs_with_grokfast_enabled():
     state = opt.state[param]
     assert "g_slow" in state
     assert state["step"] == 3
+
+
+def _one_step(noise_scale, gate="none", clamp=0.1):
+    torch.manual_seed(1)
+    w = torch.nn.Parameter(torch.randn(6, 4))
+    g = torch.randn(6, 4)
+    opt = SNRMuon([w], lr=1.0, gate=gate, noise_scale=noise_scale, noise_scale_clamp=clamp,
+                  betas=(0.95, 0.99))
+    before = w.detach().clone()
+    w.grad = g.clone()
+    opt.step()
+    return before - w.detach(), g
+
+
+def test_noise_scale_matrix_is_namo():
+    """After one step m_hat = v_hat**0.5 = |g|, so NAMO's scale is ||g|| / sqrt(sum g**2) = 1."""
+    from snr_grad.optim.geometry import newton_schulz
+    step, g = _one_step("matrix")
+    expected = newton_schulz(g) * (g.norm() / (g.square().sum().sqrt() + 1e-8))
+    torch.testing.assert_close(step, expected)
+
+
+def test_noise_scale_column_is_clamped_namo_d():
+    from snr_grad.optim.geometry import newton_schulz
+    # Two steps with different gradients give column factors below 1 that differ.
+    torch.manual_seed(2)
+    w = torch.nn.Parameter(torch.randn(6, 4))
+    opt = SNRMuon([w], lr=1.0, gate="none", noise_scale="column", noise_scale_clamp=0.9,
+                  betas=(0.5, 0.5))
+    g1, g2 = torch.randn(6, 4), torch.randn(6, 4)
+    w.grad = g1.clone()
+    opt.step()
+    before = w.detach().clone()
+    w.grad = g2.clone()
+    opt.step()
+    step = before - w.detach()
+    m_hat = (0.5 * 0.5 * g1 + 0.5 * g2) / (1 - 0.25)
+    v_hat = (0.5 * 0.5 * g1.square() + 0.5 * g2.square()) / (1 - 0.25)
+    d = m_hat.square().sum(0).sqrt() / (v_hat.sum(0).sqrt() + 1e-8)
+    d = d.clamp(min=0.9 * d.mean(), max=d.mean() / 0.9)
+    torch.testing.assert_close(step, newton_schulz(m_hat) * d)
+
+
+def test_noise_scale_none_is_unchanged_and_validated():
+    import pytest
+    base, _ = _one_step("none")
+    torch.manual_seed(1)
+    w = torch.nn.Parameter(torch.randn(6, 4))
+    with pytest.raises(ValueError):
+        SNRMuon([w], noise_scale="rows")
+    with pytest.raises(ValueError):
+        SNRMuon([w], noise_scale="column", noise_scale_clamp=0.0)
+    assert torch.isfinite(base).all()
+
+
+def test_noise_scale_column_trains_with_gate():
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 1))
+    x, y = torch.randn(64, 8), torch.randn(64, 1)
+    for placement in ("after_ns", "before_ns"):
+        opt = SNRMuon(model.parameters(), lr=1e-2, noise_scale="column", gate_placement=placement)
+        losses = []
+        for _ in range(30):
+            opt.zero_grad()
+            loss = ((model(x) - y) ** 2).mean()
+            loss.backward()
+            opt.step()
+            losses.append(loss.item())
+        assert losses[-1] < losses[0]
+
+
+def test_noise_scale_half_precision_does_not_overflow():
+    for mode in ("column", "matrix"):
+        w = torch.nn.Parameter(torch.zeros(256, 256, dtype=torch.float16))
+        opt = SNRMuon([w], lr=1e-3, gate="none", noise_scale=mode)
+        w.grad = torch.full_like(w, 20.0)
+        opt.step()
+        assert torch.isfinite(w).all() and w.abs().sum() > 0

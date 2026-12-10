@@ -75,17 +75,39 @@ COORDINATE = Coordinate()
 class Orthogonalized(Coordinate):
     """Muon: per-coordinate moments, Newton-Schulz orthogonalization of the step.
 
-    ``gate_placement="after_ns"`` gates the orthogonalized Adam ratio,
-    ``"before_ns"`` orthogonalizes the gated ratio.
+    With ``noise_scale="none"`` the orthogonalized matrix is the Adam ratio
+    ``m_hat / (sqrt(v_hat) + eps)``. With ``"matrix"`` or ``"column"`` it is the first
+    moment ``m_hat``, and the orthogonalized step is scaled by NAMO's noise factor
+    (arXiv:2602.17080): ``||m_hat||_F / (sqrt(sum v_hat) + eps)`` for the whole matrix
+    (NAMO), or the same ratio per column, clamped to
+    ``[c * mean, mean / c]`` with ``c = noise_scale_clamp`` (NAMO-D). Because
+    ``v_hat`` is the per-coordinate EMA of ``g**2``, its column sums are NAMO-D's
+    column second moments.
+
+    ``gate_placement="after_ns"`` gates the orthogonalized matrix,
+    ``"before_ns"`` orthogonalizes the gated one.
     """
 
     per_coordinate_update = False
 
     def direction(self, q: Tensor, num: Tensor, denom_sq: Tensor, group: Mapping[str, Any]) -> Tensor:
-        ratio = num / (denom_sq.sqrt() + group["eps"])
+        eps = group["eps"]
+        mode = group.get("noise_scale", "none")
+        x = num / (denom_sq.sqrt() + eps) if mode == "none" else num
         if group["gate_placement"] == "before_ns":
-            return newton_schulz(q * ratio, steps=group["ns_steps"])
-        return q * newton_schulz(ratio, steps=group["ns_steps"])
+            out = newton_schulz(q * x, steps=group["ns_steps"])
+        else:
+            out = q * newton_schulz(x, steps=group["ns_steps"])
+        if mode == "none":
+            return out
+        # Reduce in float32: squared sums of half-precision moments overflow.
+        num32, denom32 = num.float(), denom_sq.float()
+        if mode == "matrix":
+            return out * (num32.norm() / (denom32.sum().sqrt() + eps)).to(out.dtype)
+        d = num32.square().sum(0).sqrt() / (denom32.sum(0).sqrt() + eps)
+        c = group["noise_scale_clamp"]
+        mean = d.mean()
+        return out * torch.minimum(torch.maximum(d, c * mean), mean / c).to(out.dtype)
 
 
 class Rotated(Coordinate):

@@ -72,6 +72,9 @@ norms are usually trained by AdamW alongside.
   squared orthogonalized update and divides by its square root, because Muon's per-neuron
   update norms are very uneven. A memory of this kind can go stale in the Adam way (for
   a row whose update fell silent).
+  NAMO and NAMO-D ([arXiv:2602.17080](https://arxiv.org/abs/2602.17080)) scale the
+  orthogonalized momentum by `||m_hat|| / sqrt(v_hat)` per matrix or per column;
+  `SNRMuon(noise_scale=...)` implements both.
 
 ## How this relates to the Adam memory mechanism
 

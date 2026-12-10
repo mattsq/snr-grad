@@ -120,6 +120,11 @@ class SNRMuon(GatedOptimizer):
     (``"before_ns"``), with ``ns_steps`` Newton-Schulz iterations. Other parameters
     take the :class:`SNRAdamW` step. Moments are per coordinate, so ``grad_variances``
     applies to every parameter.
+
+    ``noise_scale="column"`` (or ``"matrix"``) switches matrices to NAMO-D (or NAMO,
+    arXiv:2602.17080): ``NS(m_hat)`` scaled per column (or per matrix) by
+    ``||m_hat|| / (sqrt(sum v_hat) + eps)``; the column factors are clamped to within
+    ``noise_scale_clamp`` of their mean. The gate applies as above.
     """
 
     def __init__(
@@ -129,6 +134,8 @@ class SNRMuon(GatedOptimizer):
         *,
         ns_steps: int = 5,
         gate_placement: Literal["after_ns", "before_ns"] = "after_ns",
+        noise_scale: Literal["none", "matrix", "column"] = "none",
+        noise_scale_clamp: float = 0.1,
         betas: Betas = (0.9, 0.999),
         rho: float = 0.99,
         eps: float = 1e-8,
@@ -150,7 +157,8 @@ class SNRMuon(GatedOptimizer):
         adaptive_threshold: Option = None,
     ) -> None:
         super().__init__(params, dict(
-            lr=lr, ns_steps=ns_steps, gate_placement=gate_placement, betas=betas, rho=rho, eps=eps,
+            lr=lr, ns_steps=ns_steps, gate_placement=gate_placement, noise_scale=noise_scale,
+            noise_scale_clamp=noise_scale_clamp, betas=betas, rho=rho, eps=eps,
             gate_eps=gate_eps, weight_decay=weight_decay, gate=gate, lambda_pop=lambda_pop,
             alpha=alpha, batch_size=batch_size, dataset_size=dataset_size, maximize=maximize,
             denominator=denominator, centered_warmup=centered_warmup, track_stats=track_stats,
@@ -167,6 +175,9 @@ class SNRMuon(GatedOptimizer):
         super()._validate_group(group)
         _positive_int(group["ns_steps"], "ns_steps")
         _choice(group["gate_placement"], "gate_placement", ("after_ns", "before_ns"))
+        _choice(group["noise_scale"], "noise_scale", ("none", "matrix", "column"))
+        if not 0 < group["noise_scale_clamp"] <= 1:
+            raise ValueError(f"noise_scale_clamp must be in (0, 1], got {group['noise_scale_clamp']}.")
 
 
 class RotatedSNRAdamW(GatedOptimizer):
