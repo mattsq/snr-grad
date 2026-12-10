@@ -443,6 +443,11 @@ class GatedOptimizer(Optimizer):
         are restored.
         """
         super().load_state_dict(state_dict)
+        for group in self.param_groups:
+            # Checkpoints saved before weight_decay_at existed decayed at y; keep them so.
+            sf = group.get("schedule_free")
+            if sf is not None and "weight_decay_at" not in sf:
+                group["schedule_free"] = {**sf, "weight_decay_at": "y"}
         for group, saved in zip(self.param_groups, state_dict["param_groups"]):
             for p, key in zip(group["params"], saved["params"]):
                 st = self.state.get(p)

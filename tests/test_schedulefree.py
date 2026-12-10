@@ -75,7 +75,7 @@ class TestConstruction:
         model = nn.Linear(5, 1)
         opt = cls(model.parameters())
         assert opt.defaults["schedule_free"] == dict(
-            beta=0.9, warmup_steps=0, lr_power=2.0, r=0.0, weight_decay_at="y")
+            beta=0.9, warmup_steps=0, lr_power=2.0, r=0.0, weight_decay_at="z")
         assert opt.param_groups[0]["train_mode"] is True
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
@@ -420,13 +420,13 @@ class TestWeightDecayAt:
             results[where] = opt.state[p]["z"].clone()
         assert not torch.allclose(results["y"], results["z"])
 
-    def test_default_matches_explicit_y(self):
+    def test_default_matches_explicit_z(self):
         model_a, x, y = _make_2d(seed=1)
         model_b = copy.deepcopy(model_a)
         opt_a = SNRAdamW(model_a.parameters(), lr=1e-2, weight_decay=0.1,
                          schedule_free=ScheduleFreeConfig())
         opt_b = SNRAdamW(model_b.parameters(), lr=1e-2, weight_decay=0.1,
-                         schedule_free=ScheduleFreeConfig(weight_decay_at="y"))
+                         schedule_free=ScheduleFreeConfig(weight_decay_at="z"))
         for _ in range(5):
             _train_step_2d(model_a, x, y, opt_a)
             _train_step_2d(model_b, x, y, opt_b)
@@ -436,9 +436,22 @@ class TestWeightDecayAt:
     def test_state_dict_roundtrip_keeps_setting(self):
         model, x, y = _make_2d()
         opt = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
-                       schedule_free=ScheduleFreeConfig(weight_decay_at="z"))
+                       schedule_free=ScheduleFreeConfig(weight_decay_at="y"))
         _train_step_2d(model, x, y, opt)
         opt2 = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
                         schedule_free=ScheduleFreeConfig())
         opt2.load_state_dict(opt.state_dict())
-        assert opt2.param_groups[0]["schedule_free"]["weight_decay_at"] == "z"
+        assert opt2.param_groups[0]["schedule_free"]["weight_decay_at"] == "y"
+
+    def test_old_checkpoint_without_setting_keeps_decay_at_y(self):
+        model, x, y = _make_2d()
+        opt = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
+                       schedule_free=ScheduleFreeConfig())
+        _train_step_2d(model, x, y, opt)
+        sd = copy.deepcopy(opt.state_dict())
+        for group in sd["param_groups"]:
+            del group["schedule_free"]["weight_decay_at"]
+        opt2 = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
+                        schedule_free=ScheduleFreeConfig())
+        opt2.load_state_dict(sd)
+        assert opt2.param_groups[0]["schedule_free"]["weight_decay_at"] == "y"

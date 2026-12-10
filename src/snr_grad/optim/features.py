@@ -199,10 +199,10 @@ class ScheduleFreeConfig:
     warmup_steps: int = 0
     lr_power: float = 2.0
     r: float = 0.0
-    # Where decoupled weight decay is evaluated: at the gradient point y (Defazio et al.)
-    # or at the base iterate z (SF-NorMuon, arXiv:2605.23061, which reports that decay at
-    # y can diverge in long runs). Either way the decay term joins z's step.
-    weight_decay_at: str = "y"
+    # Where decoupled weight decay is evaluated: at the base iterate z (the default, as in
+    # SF-NorMuon, arXiv:2605.23061, which reports that decay at y can diverge in long runs)
+    # or at the gradient point y (Defazio et al.). Either way the decay term joins z's step.
+    weight_decay_at: str = "z"
 
     def __post_init__(self) -> None:
         if self.weight_decay_at not in ("y", "z"):
