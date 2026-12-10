@@ -24,6 +24,55 @@ from snr_grad.optim.wrapper import unwrap
 Basis = Literal["coordinate", "rotated", "spectral"]
 
 
+
+GATE_VARIANCES = ("full", "factored", "row", "column")
+#: State keys of a factored gate variance: EMAs of the squared deviation's row and column means.
+FACTOR_KEYS = ("exp_grad_var_row", "exp_grad_var_col")
+
+
+def init_gate_variance(state, g: Tensor, mode: str, buffer) -> None:
+    """Create the gate variance state: a full buffer, or row/column factors for a matrix."""
+    if mode == "full" or g.ndim != 2:
+        state["exp_grad_var"] = buffer()
+        return
+    rows, cols = g.shape
+    if mode in ("factored", "row"):
+        state["exp_grad_var_row"] = torch.zeros(rows, dtype=g.dtype, device=g.device)
+    if mode in ("factored", "column"):
+        state["exp_grad_var_col"] = torch.zeros(cols, dtype=g.dtype, device=g.device)
+
+
+def update_gate_variance_(state, deviation: Tensor, rho: float) -> None:
+    """``s <- rho * s + (1 - rho) * deviation**2``, on the full buffer or its factors."""
+    if "exp_grad_var" in state:
+        state["exp_grad_var"].mul_(rho).addcmul_(deviation, deviation, value=1.0 - rho)
+        return
+    dev2 = deviation.square()
+    if "exp_grad_var_row" in state:
+        state["exp_grad_var_row"].mul_(rho).add_(dev2.mean(1), alpha=1.0 - rho)
+    if "exp_grad_var_col" in state:
+        state["exp_grad_var_col"].mul_(rho).add_(dev2.mean(0), alpha=1.0 - rho)
+
+
+def gate_variance(state) -> Optional[Tensor]:
+    """The gate variance EMA (not bias-corrected) at full size, rebuilt from factors if needed.
+
+    Factored (rows and columns): ``row_i * col_j / mean(row)``, the rank-one
+    reconstruction Adafactor uses for the second moment. One factor: broadcast it.
+    """
+    if "exp_grad_var" in state:
+        return state["exp_grad_var"]
+    row, col = state.get("exp_grad_var_row"), state.get("exp_grad_var_col")
+    if row is not None and col is not None:
+        total = row.mean()
+        out = torch.outer(row, col) / total.clamp_min(torch.finfo(row.dtype).tiny)
+        return torch.where(total > 0, out, torch.zeros_like(out))
+    if row is not None:
+        return row[:, None].expand(-1, state["exp_avg"].shape[1])
+    if col is not None:
+        return col[None, :].expand(state["exp_avg"].shape[0], -1)
+    return None
+
 @dataclass(frozen=True)
 class Moments:
     """A parameter's moments after its most recent step (number ``step``).
@@ -133,7 +182,7 @@ def moments(optimizer: Any, p: Tensor) -> Optional[Moments]:
     if isinstance(optimizer, GatedOptimizer):
         basis = optimizer.geometry(p, group).basis
         common = dict(step=step, beta1=beta1, beta2=beta2, eps=eps, basis=basis, frozen=frozen,
-                      exp_avg=state["exp_avg"], exp_grad_var=state["exp_grad_var"], rho=float(group["rho"]))
+                      exp_avg=state["exp_avg"], exp_grad_var=gate_variance(state), rho=float(group["rho"]))
         if "centered_var" in state:
             return Moments(**common, second=state["centered_var"], centered_mean=state["centered_mean"],
                            centered_warmup=int(group["centered_warmup"]), memories=(state["centered_var"],))

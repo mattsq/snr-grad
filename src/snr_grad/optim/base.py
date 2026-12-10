@@ -52,7 +52,14 @@ from snr_grad.optim.features import (
     update_freeze_state,
 )
 from snr_grad.optim.geometry import COORDINATE, Coordinate
-from snr_grad.optim.moments import Moments, moments
+from snr_grad.optim.moments import (
+    GATE_VARIANCES,
+    Moments,
+    gate_variance,
+    init_gate_variance,
+    moments,
+    update_gate_variance_,
+)
 
 CONFIGS: dict[str, type] = {
     "freeze": FreezeConfig,
@@ -90,6 +97,12 @@ class GatedOptimizer(Optimizer):
         lr: Learning rate.
         betas: ``(beta1, beta2)`` for the first moment and the denominator.
         rho: EMA coefficient of the gate variance ``s``.
+        gate_variance: How the gate variance EMA is stored for matrices whose moments are
+            per coordinate: ``"full"`` (default, one value per entry), ``"factored"``
+            (row and column means, rebuilt as their rank-one product, like Adafactor's
+            second moment), ``"row"`` or ``"column"`` (one value per row or column).
+            Other parameters, and matrices in a rotated or spectral basis, keep the full
+            buffer.
         grad_variance_smoothing: ``None`` (default) uses each ``step(grad_variances=...)``
             entry as given, for that step only. A number ``r`` in ``[0, 1)`` keeps a moving
             average ``r * avg + (1 - r) * entry`` of the entries per parameter (state key
@@ -162,6 +175,8 @@ class GatedOptimizer(Optimizer):
                 raise ValueError(f"Invalid beta{i + 1}: {beta}")
         if not 0 <= group["rho"] < 1:
             raise ValueError(f"Invalid rho: {group['rho']}")
+        if group.get("gate_variance", "full") not in GATE_VARIANCES:
+            raise ValueError(f"Invalid gate_variance: {group['gate_variance']!r}. Expected one of {GATE_VARIANCES}.")
         smoothing = group.get("grad_variance_smoothing")
         if smoothing is not None and not (isinstance(smoothing, (int, float)) and not isinstance(smoothing, bool)
                                           and 0 <= smoothing < 1):
@@ -302,9 +317,12 @@ class GatedOptimizer(Optimizer):
         if "step" not in state:
             state["step"] = 0
             geometry.init_state(p, g, state, group)
-            names = ("exp_avg", "exp_grad_var") + (("centered_mean", "centered_var") if centered else ("exp_avg_sq",))
+            names = ("exp_avg",) + (("centered_mean", "centered_var") if centered else ("exp_avg_sq",))
             for name in names:
                 state[name] = geometry.moment_buffer(p, g, group)
+            # Factors only where the moments index the matrix's own entries.
+            mode = group.get("gate_variance", "full") if geometry.basis == "coordinate" else "full"
+            init_gate_variance(state, g, mode, lambda: geometry.moment_buffer(p, g, group))
         if sf is not None and "z" not in state:
             state["z"] = p.data.clone(memory_format=torch.preserve_format)
 
@@ -321,9 +339,8 @@ class GatedOptimizer(Optimizer):
 
         # Moments. The gate variance uses the previous first moment m_{t-1}.
         rho = group["rho"]
-        m, s = state["exp_avg"], state["exp_grad_var"]
-        deviation = x - m
-        s.mul_(rho).addcmul_(deviation, deviation, value=1.0 - rho)
+        m = state["exp_avg"]
+        update_gate_variance_(state, x - m, rho)
         m.mul_(beta1).add_(x, alpha=1.0 - beta1)
         m_hat = m / (1.0 - beta1 ** t)
         if centered:
@@ -335,7 +352,7 @@ class GatedOptimizer(Optimizer):
             v = state["exp_avg_sq"]
             v.mul_(beta2).addcmul_(x, x, value=1.0 - beta2)
             denom_sq = v / (1.0 - beta2 ** t)
-        s_hat = s / (1.0 - rho ** t)
+        s_hat = gate_variance(state) / (1.0 - rho ** t)
 
         external = grad_variances[p] if grad_variances is not None and p in grad_variances else None
         smoothing = group.get("grad_variance_smoothing")
@@ -345,9 +362,9 @@ class GatedOptimizer(Optimizer):
             smoothed = state.get("smoothed_grad_var")
             if external is not None:
                 if smoothed is None:
-                    state["smoothed_grad_var"] = smoothed = external.to(s, copy=True)
+                    state["smoothed_grad_var"] = smoothed = external.to(m, copy=True)
                 else:
-                    smoothed.mul_(smoothing).add_(external.to(s), alpha=1.0 - smoothing)
+                    smoothed.mul_(smoothing).add_(external.to(m), alpha=1.0 - smoothing)
             external = smoothed
         overridden = external is not None
         s_gate = external.to(s_hat) if overridden else s_hat
