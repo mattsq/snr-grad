@@ -174,6 +174,35 @@ optimizer = SNRMuon(
 )
 ```
 
+#### NAMO noise scale (`noise_scale`)
+
+`noise_scale="column"` replaces the orthogonalized Adam ratio with NAMO-D's step
+([Zhang, Liu and Schaeffer, *Adam Improves Muon*, arXiv:2602.17080](https://arxiv.org/abs/2602.17080)):
+orthogonalize the first moment `m_hat`, then scale each column by
+
+```
+d_j = ||m_hat[:, j]|| / (sqrt(sum_i v_hat[i, j]) + eps)
+```
+
+clamped to `[c * mean(d), mean(d) / c]` with `c = noise_scale_clamp` (default 0.1).
+`d_j` is near 1 when a column's gradient is consistent from step to step and near 0 when
+it is mostly noise, so it is a column-level SNR scale on top of the per-coordinate gate.
+`noise_scale="matrix"` is NAMO, one factor `||m_hat||_F / (sqrt(sum v_hat) + eps)` per
+matrix. The gate applies as before: after the orthogonalization by default, or before it
+with `gate_placement="before_ns"`. The option uses the moments the optimizer already
+keeps, so it adds no state.
+
+```python
+optimizer = SNRMuon(model.parameters(), lr=3e-2, noise_scale="column", betas=(0.95, 0.99))
+```
+
+On the five tasks of [`benchmark_recent_papers.py`](benchmarks.md#benchmark_recent_paperspy----three-2026-optimizer-papers),
+this setting had the best score of every configuration tested, 15% better than the
+default `SNRMuon` (about 11% from the noise scale and 4% from the betas), and it
+beat `SNRAdamW` on four of the five tasks. Its best learning rates were about 10 times
+those of the default `SNRMuon`, because `d_j` is below 1. The default stays
+`noise_scale="none"`.
+
 ### `RotatedSNRAdamW` -- Eigenbasis-rotated SNR gating
 
 SOAP-style optimizer that maintains running estimates of the left and right gradient covariance matrices, periodically computes their eigenbases, and applies SNR gating in the rotated coordinate frame. This allows the gate to operate along the natural axes of gradient variation rather than the parameter axes.

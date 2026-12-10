@@ -38,6 +38,8 @@ Geometry options:
 |-------|-----------|---------|-------------|
 | `SNRMuon` | `ns_steps` | `5` | Newton-Schulz iterations |
 | `SNRMuon` | `gate_placement` | `"after_ns"` | Gate the orthogonalized update, or orthogonalize the gated one (`"before_ns"`) |
+| `SNRMuon` | `noise_scale` | `"none"` | `"column"` (NAMO-D) or `"matrix"` (NAMO): orthogonalize `m_hat` and scale by `\|m_hat\| / sqrt(sum v_hat)` per column or matrix (see [NAMO noise scale](optimizers.md#namo-noise-scale-noise_scale)) |
+| `SNRMuon` | `noise_scale_clamp` | `0.1` | NAMO-D clamp `c`: column factors stay within `[c * mean, mean / c]` |
 | `RotatedSNRAdamW` | `basis_beta` | `0.95` | EMA for the left/right covariance |
 | `RotatedSNRAdamW` | `basis_update_interval` | `50` | Steps between eigenbasis updates |
 | `RotatedSNRAdamW` | `basis_statistic` | `"second_moment"` | `"covariance"` fits the axes to centered residuals |

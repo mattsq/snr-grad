@@ -53,7 +53,7 @@ The default gate, `gate="snr"`, is a smooth shrinker that is robust out of the b
 | Capability | What it does | Entry points | Details |
 |---|---|---|---|
 | **SNR gate** | Scales each coordinate's update by its gradient signal-to-noise ratio. Four gate shapes, a finite-dataset correction and an optional centered denominator. | `gate`, `lambda_pop`, `alpha`, `rho`, `denominator` | [Optimizers](docs/optimizers.md#gate-types) |
-| **Update geometries** | The same gated step per coordinate, with MARS, after Muon's Newton-Schulz orthogonalization, in a SOAP-style eigenbasis, or in an SVD basis. | `SNRAdamW`, `MARSSNRAdamW`, `SNRMuon`, `RotatedSNRAdamW`, `SpectralSNRMuon` | [Optimizers](docs/optimizers.md#the-five-classes) |
+| **Update geometries** | The same gated step per coordinate, with MARS, after Muon's Newton-Schulz orthogonalization (optionally with NAMO's noise scale), in a SOAP-style eigenbasis, or in an SVD basis. | `SNRAdamW`, `MARSSNRAdamW`, `SNRMuon`, `RotatedSNRAdamW`, `SpectralSNRMuon` | [Optimizers](docs/optimizers.md#the-five-classes) |
 | **Freezing** | Turns off backward compute for parameters whose gate stays near zero, and rechecks them periodically. | `freeze=FreezeConfig()` | [Training options](docs/training-options.md#freezing-low-snr-parameters-to-save-backward-compute) |
 | **Adaptive thresholds** | Moves `lambda_pop` or `alpha` during training to hold a target gate behaviour, with an optional response to regime shifts. | `adaptive_threshold=AdaptiveThresholdConfig(...)` | [Training options](docs/training-options.md#adaptive-thresholding-self-tuning-the-gate) |
 | **Grokfast** | Amplifies slow gradient components before the moments and the gate. | `grokfast=GrokfastConfig()` | [Training options](docs/training-options.md#grokfast----slow-gradient-pre-amplification) |
@@ -115,6 +115,7 @@ class does best:
 | High noise, sparse or stochastic optimization | `MARSSNRAdamW` |
 | Axis-aligned sparsity with anisotropic inputs | `RotatedSNRAdamW` |
 | General 2-D weights, mild overparameterization | `SpectralSNRMuon(coefficients="full")` |
+| Mixed tasks with weight matrices (best overall score in the newest benchmark) | `SNRMuon(noise_scale="column", betas=(0.95, 0.99))` |
 
 The matrix-basis classes (`RotatedSNRAdamW`, `SpectralSNRMuon`) are preconditioners for
 structured problems, not universal improvements. Every matrix class uses the `SNRAdamW`
@@ -157,6 +158,11 @@ synthetic tasks and small models.
   ([`benchmark_adaptive_threshold.py`](docs/benchmarks.md#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts)):
   a cap on the active fraction with an absolute SNR floor is the first adaptive
   configuration to beat the static gate. A fixed quota at best matches it.
+- **NAMO-D noise scale**
+  ([`benchmark_recent_papers.py`](docs/benchmarks.md#benchmark_recent_paperspy----three-2026-optimizer-papers)):
+  `SNRMuon(noise_scale="column", betas=(0.95, 0.99))` has a 15% lower error than the
+  default `SNRMuon` (geometric mean over five tasks) and beats `SNRAdamW` on four of them.
+  Of the three 2026 methods tested, MoLS made things worse and Magma was mixed.
 - **Memory guard** ([study E10](studies/stability_study/README.md), small language models,
   6 seeds): AdamW spiked in 6 of 6 runs (severity up to 24.5). With the guard, 1 run had an
   event (severity 0.43), and the loss was unchanged.

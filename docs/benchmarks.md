@@ -80,6 +80,43 @@ The score is the geometric mean over tasks of a setting's final error divided by
 
 **Output:** `benchmarks/matrix_defaults.md` (per-task table) and `benchmarks/matrix_defaults_results.json` (every run, with its learning curve)
 
+## `benchmark_recent_papers.py` -- Three 2026 optimizer papers
+
+Tests three methods from a December 2026 review of recent papers on the five tasks,
+learning-rate grid and scoring of `benchmark_matrix_defaults.py`, with five seeds:
+
+- **MoLS** ([arXiv:2605.05794](https://arxiv.org/abs/2605.05794)): per-module learning-rate
+  multipliers `sqrt(S_ref / S_m)` from gradient SNR, measured once at 1% of training.
+- **Magma** ([arXiv:2602.15322](https://arxiv.org/abs/2602.15322)): random masking of half
+  of the matrix updates, the kept ones scaled by the momentum-gradient alignment.
+- **NAMO and NAMO-D** ([arXiv:2602.17080](https://arxiv.org/abs/2602.17080)): Muon's
+  orthogonalized momentum scaled by an Adam-style noise factor per matrix or per column.
+
+MoLS and Magma were run as wrappers around AdamW and `SNRAdamW`, NAMO and NAMO-D as
+standalone prototypes against plain Muon. "vs base" is the geometric mean over tasks of
+the method's error divided by its base's error.
+
+| Method | vs base |
+|---|---|
+| MoLS on AdamW / on `SNRAdamW` | 1.039 / 1.034 (worse) |
+| Magma on AdamW / on `SNRAdamW` | 0.973 / 0.989 (better on two tasks, worse on the axis-aligned low-rank task) |
+| NAMO / NAMO-D against Muon | 0.985 / 0.971 (better on three or four tasks, 7% on the language model) |
+| `SNRMuon(noise_scale="column")` against `SNRMuon` | 0.904 |
+| `SNRMuon(noise_scale="column", betas=(0.95, 0.99))` against `SNRMuon` | **0.849** |
+| `SNRMuon(betas=(0.95, 0.99))` against `SNRMuon` (control) | 0.955 |
+
+NAMO-D was the most consistent of the three, so its column scale became the
+`noise_scale` option of `SNRMuon`. Combined with the gate it does much better than either
+alone: with `betas=(0.95, 0.99)` it has the best overall score of the 18 configurations
+(1.016), and against `SNRAdamW` it cuts the error on the axis-aligned low-rank task by
+48% and on the language model by 15% (paired over seeds, t below -9 on both). Against
+the default `SNRMuon` it is 6% worse on the teacher regression, within noise. The ungated NAMO-D step alone is 4% worse
+than `SNRMuon`. On the dense low-rank task its best learning rate was the top of the grid,
+1.0. Prototypes and deviations from the papers (parameter tensors as MoLS's modules,
+Moonlight's update scale for Muon and NAMO) are listed in the script's docstring.
+
+**Output:** `benchmarks/recent_papers.md` (per-task table) and `benchmarks/recent_papers_results.json` (every run)
+
 ## `benchmark_mars_snr.py` -- MARS & Cautious SNR evaluation
 
 Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Every arm uses the same learning rate (0.1) over five seeds; no rate is tuned per arm. Mean final test MSE, against an irreducible 9: AdamW 45.5, SNRAdamW 32.3, MARSSNRAdamW 30.8, and MARSSNRAdamW with Caution 28.5. Caution gave the lowest test MSE on all five seeds. An earlier version multiplied the stored momentum by the caution mask instead of masking the update; that version gave 34.6, worse than MARSSNRAdamW without Caution.
