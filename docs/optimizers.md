@@ -228,6 +228,17 @@ matrix products, as the paper reports. The relaxed cubic's steps can reach 1.3 l
 (`muon_update_gain("relaxed_cubic")`), above the memory guard's default
 `spectral_limit=1.25`.
 
+#### Why gate Muon
+
+Xie, *Muon Under Gradient Noise and the Limits of Orthogonalization Near Optima*
+([arXiv:2609.32861](https://arxiv.org/abs/2609.32861)), shows that once minibatch noise
+dominates, orthogonalization adds covariance to the step, and that this raises the
+stationary loss floor at every stable step size; momentum reduces the extra covariance
+but does not remove it. The gate and the NAMO noise scale both shrink directions whose
+gradient is mostly noise, instead of giving them the full-size step that the polar
+factor gives every singular direction. More Muon notes are in
+[`muon-spikes-literature.md`](muon-spikes-literature.md).
+
 ### `RotatedSNRAdamW` -- Eigenbasis-rotated SNR gating
 
 SOAP-style optimizer that maintains running estimates of the left and right gradient covariance matrices, periodically computes their eigenbases, and applies SNR gating in the rotated coordinate frame. This allows the gate to operate along the natural axes of gradient variation rather than the parameter axes.

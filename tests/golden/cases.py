@@ -23,7 +23,8 @@ from tests.golden.harness import Case
 
 FREEZE = dict(freeze=FreezeConfig(threshold=0.45, patience=3, recheck_interval=12, beta=0.5))
 GROK = dict(grokfast=GrokfastConfig(alpha=0.9, lamb=2.0))
-SF = ScheduleFreeConfig()
+# The references predate weight_decay_at, so they pin the earlier decay at y.
+SF = ScheduleFreeConfig(weight_decay_at="y")
 
 
 def _groups(params, first, rest):
@@ -90,14 +91,14 @@ CASES = [
     # Newton-Schulz, RotatedSNRScheduleFreeAdamW and SpectralSNRScheduleFreeMuon)
     Case("sf_adamw_default", lambda p: SNRAdamW(p, lr=0.01, schedule_free=SF), schedule_free=True),
     Case("sf_adamw_options", lambda p: SNRAdamW(
-        p, lr=0.01, gate="soft", schedule_free=ScheduleFreeConfig(warmup_steps=5, r=1.0, lr_power=1.0),
+        p, lr=0.01, gate="soft", schedule_free=ScheduleFreeConfig(warmup_steps=5, r=1.0, lr_power=1.0, weight_decay_at="y"),
         weight_decay=0.1, alpha="finite", dataset_size=900, maximize=True, **GROK),
          schedule_free=True, grad_variances=True, step_batch_size=True),
     Case("sf_muon", lambda p: SNRMuon(p, lr=0.01, gate_placement="before_ns", schedule_free=SF, weight_decay=0.1,
                                       alpha="finite", batch_size=32, dataset_size=400, **GROK), schedule_free=True),
     Case("sf_rotated", lambda p: RotatedSNRAdamW(
         p, lr=0.01, gate="soft", basis_update_interval=10, weight_decay=0.1, maximize=True,
-        schedule_free=ScheduleFreeConfig(warmup_steps=3), **GROK),
+        schedule_free=ScheduleFreeConfig(warmup_steps=3, weight_decay_at="y"), **GROK),
          schedule_free=True),
     Case("sf_spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01, gate="soft", schedule_free=SF), schedule_free=True),
     Case("sf_spectral_muon_full", lambda p: SpectralSNRMuon(

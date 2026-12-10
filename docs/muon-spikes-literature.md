@@ -5,6 +5,8 @@ E11). It follows [`adam-spikes-literature.md`](adam-spikes-literature.md). Claim
 reported by the cited papers, mostly from abstracts and full texts, and were not
 re-derived except where noted. The study's findings are in
 [`studies/stability_study/README.md`](../studies/stability_study/README.md) (E11).
+Entries marked *(Dec 2026)* were added in a later literature review and did not inform
+E11.
 
 ## Background: what a Muon step is
 
@@ -61,6 +63,32 @@ norms are usually trained by AdamW alongside.
   ([arXiv:2606.08388](https://arxiv.org/abs/2606.08388),
   [arXiv:2509.11983](https://arxiv.org/abs/2509.11983)). Orthogonalization therefore
   turns small, noise-dominated parts of the momentum into full-size steps.
+  - *(Dec 2026)* Xie, *Muon Under Gradient Noise and the Limits of Orthogonalization
+    Near Optima* ([arXiv:2609.32861](https://arxiv.org/abs/2609.32861)). Near an
+    optimum, where minibatch noise dominates, Muon's expected update behaves like a
+    scaled gradient step, but the nonlinear residual of the polar map adds covariance.
+    Momentum reduces that covariance without removing it, and it raises the stationary
+    loss floor at every stable step size. The paper suggests response-matched momentum
+    SGD once training is noise-dominated. This is the regime that `SNRMuon`'s gate and
+    noise scale are meant to handle, by shrinking noise-dominated directions instead of
+    giving them a full-size step.
+
+- **Edge of stability under Muon.** *(Dec 2026)* Chen et al., *Muon Sublates the Edge of
+  Stability in LLM Pretraining* ([arXiv:2609.34915](https://arxiv.org/abs/2609.34915);
+  stochastic Muon without momentum, language models of 22M-1B parameters). Generalized
+  sharpness still saturates under Muon, but loss balance and update alignment have to be
+  described separately ("split EoS"). Larger batches push update alignment towards total
+  reversal, and a higher learning rate can raise the loss at first yet end lower after a
+  warmup-stable-decay schedule.
+
+- **Large-batch stability of SOAP and Muon.** *(Dec 2026)* Khona et al., *SOAP, Muon, and
+  Beyond: Pushing LLM Pretraining Scales*
+  ([arXiv:2607.20548](https://arxiv.org/abs/2607.20548); multi-billion-parameter models,
+  trillions of tokens). SOAP was unstable at large batch sizes, and per-step QR
+  orthogonalization with improved preconditioning removed its loss spikes. With
+  update-RMS matching, SOAP and Muon beat AdamW and stayed stable at batches of up to
+  100M tokens, where AdamW degraded. This bears on `RotatedSNRAdamW`, which refreshes
+  its SOAP-style eigenbasis periodically.
 
 - **Spectral clipping as a general wrapper.** SPECTRA
   ([arXiv:2603.14315](https://arxiv.org/abs/2603.14315), ICML 2026) clips the update's
@@ -88,6 +116,17 @@ norms are usually trained by AdamW alongside.
    - 1.3 for the relaxed cubic schedule of arXiv:2606.00371 over its five steps
      (`muon_update_gain("relaxed_cubic")`), which caps each step's cubic at 1.3.
    - 1 for a convergent iteration.
+
+   *(Dec 2026)* Huang, *How Much Orthogonalization Does Muon Need?*
+   ([arXiv:2606.00371](https://arxiv.org/abs/2606.00371)) reports that training quality
+   does not follow polar-decomposition accuracy monotonically. A relaxed five-step cubic
+   Newton-Schulz schedule (10 dominant matrix multiplications against 15 for five
+   quintic steps) came within about 1e-3 validation loss of Jordan's quintic update on
+   GPT-2 Small, and was also tested on 1-4B hybrid MoE/Mamba models. A different
+   polynomial has a different top gain. `muon_update_gain()` takes one coefficient
+   triple for every step, so a fixed cubic can be passed as `(a, b, 0)`, but a schedule
+   whose coefficients change from step to step needs its bound computed step by step.
+   The cheaper schedule has not been tested in this repository.
 
    In units of `lr_eff`, every Muon step is about the same size; Muon behaves like a
    sign method in the spectral norm.

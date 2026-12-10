@@ -256,6 +256,8 @@ def training(args) -> tuple[str, dict]:
         runs = json.loads(args.reuse.read_text())["runs"]
     elif not args.quick and args.previous.exists():
         runs = [r for r in json.loads(args.previous.read_text())["runs"] if r["config"] in REUSED]
+    # Keep only reused runs inside this run's grid, so every cell averages the same seeds.
+    runs = [r for r in runs if r["config"] in CONFIGS and r["lr"] in lrs and r["seed"] in seeds]
     done = {(r["config"], r["lr"], r["task"], r["seed"]) for r in runs}
     jobs = [(cfg, lr, task, seed, 100 if args.quick else bmd.STEPS[task])
             for cfg, lr, task, seed in itertools.product(CONFIGS, lrs, bmd.TASKS, seeds)
