@@ -203,6 +203,31 @@ beat `SNRAdamW` on four of the five tasks. Its best learning rates were about 10
 those of the default `SNRMuon`, because `d_j` is below 1. The default stays
 `noise_scale="none"`.
 
+#### Newton-Schulz schedule (`ns_schedule`)
+
+`SNRMuon` orthogonalizes with five steps of the classical cubic `1.5 x - 0.5 x^3` (two
+matrix products a step). That iteration converges to the polar factor but slowly: a
+small singular value grows by at most 1.5x a step, so after five steps the Newton-Schulz
+output is far from orthogonal (relative error 0.45 to 0.76 against `U V^T` on the
+inputs of the benchmark tasks). Two alternatives are available:
+
+- `ns_schedule="relaxed_cubic"`: the per-step cubic schedule of
+  [Huang, *How Much Orthogonalization Does Muon Need?*, arXiv:2606.00371](https://arxiv.org/abs/2606.00371).
+  Same cost as the default, maps singular values in `[7e-3, 1]` into `[0.77, 1.3]`.
+  Steps after the fifth use the classical cubic.
+- `ns_schedule="quintic"`: Jordan et al.'s `(3.4445, -4.7750, 2.0315)`, plain Muon's.
+  Closest to orthogonal of the three, 1.5x the matrix products of a cubic step on square
+  matrices.
+
+On the five tasks of [`benchmark_muon_ns.py`](benchmarks.md#benchmark_muon_nspy----how-much-orthogonalization-muon-needs),
+more orthogonalization did not help `SNRMuon`: the three schedules tie on the default
+configuration, and with `noise_scale="column", betas=(0.95, 0.99)` the classical cubic
+is 3% better than the relaxed cubic and 5% better than the quintic. The default stays
+`"cubic"`. For plain Muon, the relaxed cubic matched the quintic at two-thirds of the
+matrix products, as the paper reports. The relaxed cubic's steps can reach 1.3 lr_eff
+(`muon_update_gain("relaxed_cubic")`), above the memory guard's default
+`spectral_limit=1.25`.
+
 #### Why gate Muon
 
 Xie, *Muon Under Gradient Noise and the Limits of Orthogonalization Near Optima*

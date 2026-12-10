@@ -43,7 +43,7 @@ from probe statistics.
 from __future__ import annotations
 
 import math
-from typing import Mapping, Optional, Sequence
+from typing import Mapping, Optional, Sequence, Union
 
 import torch
 from torch import Tensor
@@ -421,7 +421,7 @@ def adam_reactivation_gain(
 
 
 def muon_update_gain(
-    ns_coefficients: tuple[float, float, float] = (3.4445, -4.7750, 2.0315),
+    ns_coefficients: Union[tuple[float, float, float], str, Sequence[tuple[float, float, float]]] = (3.4445, -4.7750, 2.0315),
     steps: int = 5,
     grid: int = 1_000_001,
 ) -> float:
@@ -435,17 +435,28 @@ def muon_update_gain(
     :func:`adam_reactivation_gain`, with two differences: it does not depend on the
     momentum or on a silence, because Muon keeps no second-moment memory, and it is
     small: 1.2024 for the default quintic coefficients of Jordan et al. (which trade exact
-    convergence for speed) and 1 for a convergent iteration such as the cubic
+    convergence for speed), 1.3 for the relaxed cubic schedule of arXiv:2606.00371 (which
+    caps each step's cubic at 1.3), and 1 for a convergent iteration such as the cubic
     ``(1.5, -0.5, 0)``. Rounding in bfloat16 can add a little to it.
 
     Args:
-        ns_coefficients: ``(a, b, c)`` of the quintic iteration.
+        ns_coefficients: ``(a, b, c)`` of an iteration repeated ``steps`` times; a list of
+            per-step ``(a, b, c)`` (then ``steps`` is ignored); or the name of a schedule of
+            :func:`snr_grad.optim.geometry.newton_schulz` (``"cubic"``,
+            ``"relaxed_cubic"``, ``"quintic"``), run for ``steps`` steps.
         steps: Number of iterations.
         grid: Number of points scanned on ``(0, 1]``.
     """
-    a, b, c = (float(x) for x in ns_coefficients)
+    from snr_grad.optim.geometry import ns_coefficients as _schedule
+
+    if isinstance(ns_coefficients, str):
+        schedule = _schedule(ns_coefficients, steps)
+    elif len(ns_coefficients) and isinstance(ns_coefficients[0], (tuple, list)):
+        schedule = [tuple(float(v) for v in c) for c in ns_coefficients]
+    else:
+        schedule = [tuple(float(v) for v in ns_coefficients)] * steps
     x = torch.linspace(1.0 / grid, 1.0, grid, dtype=torch.float64)
-    for _ in range(steps):
+    for a, b, c in schedule:
         x2 = x * x
         x = x * (a + x2 * (b + c * x2))
     return float(x.max())

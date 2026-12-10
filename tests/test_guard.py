@@ -258,6 +258,11 @@ def test_muon_update_gain():
     assert muon_update_gain() == pytest.approx(1.2024, abs=1e-4)
     assert muon_update_gain(steps=1) == pytest.approx(1.2024, abs=1e-4)
     assert muon_update_gain((1.5, -0.5, 0.0), steps=5) == pytest.approx(1.0, abs=1e-9)
+    assert muon_update_gain("quintic") == muon_update_gain()
+    assert muon_update_gain("cubic") == pytest.approx(1.0, abs=1e-9)
+    assert muon_update_gain("relaxed_cubic") == pytest.approx(1.3, abs=1e-6)          # arXiv:2606.00371
+    assert muon_update_gain("relaxed_cubic", steps=6) == pytest.approx(1.0, abs=1e-6)  # then the convergent cubic
+    assert muon_update_gain([(1.5, -0.5, 0.0), (3.4445, -4.7750, 2.0315)]) > 1.0
     # torch Muon's steps never exceed it (up to bfloat16 rounding), and reach it.
     largest = 0.0
     for seed in range(5):
