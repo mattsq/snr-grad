@@ -122,7 +122,9 @@ Both return the variance of the gradient the optimizer steps with, on the
 while accumulating and needs the gradients cleared before the first microbatch; under DDP
 use `DataParallelVariance`, because the last backward all-reduces `.grad`. The hook doubles
 the gradient communication (in float32); set `dp_variance.enabled = False` on steps that
-do not need an estimate.
+do not need an estimate. With mixed-precision loss scaling, both helpers see the scaled
+gradients: pass `variances(scale=scaler.get_scale())`, read before `scaler.update()`, so the
+variance matches the unscaled gradient.
 
 **Smooth the estimate.** With `K` or `W` around 2 to 8, a fresh estimate each step is noisy.
 `grad_variance_smoothing=r` makes the optimizer keep a moving average

@@ -19,6 +19,9 @@ variance, so pair them with the optimizer option ``grad_variance_smoothing`` (0.
 tasks 1-9% worse and the smoothed one tied the internal average on them while halving the
 error on drifting and switching targets for ``SNRAdamW``).
 
+Both see the gradients before ``GradScaler.unscale_``. With loss scaling, pass the scale
+the backward used: ``variances(scale=scaler.get_scale())``, read before ``scaler.update()``.
+
 The estimate assumes the microbatches (or the ranks' batches) are independent draws of
 equal size. Correlated rows split across them (one document over several microbatches)
 make it too small.
@@ -97,16 +100,23 @@ class GradientAccumulationVariance:
             mean.add_(delta, alpha=1.0 / self.count)
             self._m2[p].addcmul_(delta, contribution - mean)
 
-    def variances(self, *, reset: bool = True) -> dict[Tensor, Tensor]:
+    def variances(self, *, scale: float = 1.0, reset: bool = True) -> dict[Tensor, Tensor]:
         """``{param: variance of its accumulated .grad}``, in the gradient's dtype.
 
-        Needs at least two :meth:`observe` calls. Resets the tracker unless
-        ``reset=False``.
+        Args:
+            scale: The loss scale the backwards used, e.g. ``scaler.get_scale()`` of a
+                ``torch.amp.GradScaler``. The variances are divided by ``scale**2`` so
+                they match the unscaled gradient the optimizer steps with.
+            reset: Reset the tracker (default).
+
+        Needs at least two :meth:`observe` calls.
         """
+        if not scale > 0:
+            raise ValueError(f"scale must be positive, got {scale}.")
         if self.count < 2:
             raise RuntimeError(f"variances() needs at least 2 observed microbatches, got {self.count}.")
-        scale = self.count / (self.count - 1)
-        out = {p: (m2 * scale).to(p.grad.dtype if p.grad is not None else p.dtype)
+        factor = self.count / (self.count - 1) / float(scale) ** 2
+        out = {p: (m2 * factor).to(p.grad.dtype if p.grad is not None else p.dtype)
                for p, m2 in self._m2.items()}
         if reset:
             self.reset()
@@ -185,9 +195,19 @@ class DataParallelVariance:
 
         return dist.all_reduce(packed, group=group, async_op=True).get_future().then(finish)
 
-    def variances(self, *, clear: bool = True) -> dict[Tensor, Tensor]:
-        """``{param: variance of its averaged .grad}`` from the last backward."""
+    def variances(self, *, scale: float = 1.0, clear: bool = True) -> dict[Tensor, Tensor]:
+        """``{param: variance of its averaged .grad}`` from the last backward.
+
+        Args:
+            scale: The loss scale the backward used, e.g. ``scaler.get_scale()`` of a
+                ``torch.amp.GradScaler``; the variances are divided by ``scale**2``.
+            clear: Forget the stored variances (default).
+        """
+        if not scale > 0:
+            raise ValueError(f"scale must be positive, got {scale}.")
         out = dict(self._variances)
+        if scale != 1.0:
+            out = {p: v / float(scale) ** 2 for p, v in out.items()}
         if clear:
             self._variances.clear()
         return out

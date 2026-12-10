@@ -120,8 +120,8 @@ Every estimator takes `loss_fn(model, batch) -> scalar loss averaged over exampl
 - **`per_example_variance_from_batch_mean(s, batch_size)`** -- Converts the `grad_variances` scale to the per-example scale.
 - **`per_sample_grad_variances(model, loss_one_sample_fn, batch, *, params, buffers, chunk_size)`** -- Low-level exact per-example variance via `torch.func`, for a loss already written as `loss(params, buffers, example)`.
 - **`compare_gate_with_external_variance(optimizer, grad_variances)`** -- Diagnostic: how an external variance estimate would change the gate.
-- **`GradientAccumulationVariance(params)`** (`snr_grad.parallel_variance`) -- Call `.observe()` after each microbatch backward of an accumulation loop, then `.variances()` for the variance of the accumulated `.grad`.
-- **`DataParallelVariance(process_group=None)`** (`snr_grad.parallel_variance`) -- A `DistributedDataParallel` comm hook (`.attach(ddp_model)`) that also all-reduces squared gradients; `.variances()` after the backward gives the variance of the averaged `.grad`. `.enabled = False` falls back to a plain mean all-reduce.
+- **`GradientAccumulationVariance(params)`** (`snr_grad.parallel_variance`) -- Call `.observe()` after each microbatch backward of an accumulation loop, then `.variances(scale=1.0)` for the variance of the accumulated `.grad` (pass a `GradScaler`'s scale to undo loss scaling).
+- **`DataParallelVariance(process_group=None)`** (`snr_grad.parallel_variance`) -- A `DistributedDataParallel` comm hook (`.attach(ddp_model)`) that also all-reduces squared gradients; `.variances(scale=1.0)` after the backward gives the variance of the averaged `.grad` (pass a `GradScaler`'s scale to undo loss scaling). `.enabled = False` falls back to a plain mean all-reduce.
 
 ## Double preconditioning (`snr_grad.activation`)
 

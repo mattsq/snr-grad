@@ -74,6 +74,22 @@ def test_accumulation_is_the_variance_of_whatever_grad_holds():
         torch.testing.assert_close(v_large[q], 16 * v_small[p], rtol=1e-4, atol=1e-8)
 
 
+def test_accumulation_scale_undoes_loss_scaling():
+    x, y = _data(3)
+    results = []
+    for loss_scale in (1.0, 1024.0):
+        model = _model()
+        tracker = GradientAccumulationVariance(model.parameters())
+        for xs, ys in zip(x.chunk(4), y.chunk(4)):
+            (_loss(model, (xs, ys)) / 4 * loss_scale).backward()
+            tracker.observe()
+        results.append(tracker.variances(scale=loss_scale))
+    for a, b in zip(results[0].values(), results[1].values()):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-10)
+    with pytest.raises(ValueError, match="scale"):
+        tracker.variances(scale=0.0)
+
+
 def test_accumulation_parameter_missing_from_early_microbatches():
     """A parameter first reached by a later microbatch had zero contributions before it."""
     a, b = nn.Parameter(torch.ones(3)), nn.Parameter(torch.ones(3))
@@ -224,6 +240,15 @@ def _ddp_worker(rank: int, world: int, port: int, bucket_cap_mb: float) -> None:
                 if step == 0:
                     torch.testing.assert_close(got[p], grads.var(0) / world, rtol=1e-3, atol=1e-7)
             assert len(got) == (4 if step == 0 else 0)
+
+        # A scaled loss (as under GradScaler) with scale= gives the same variances.
+        tracker.enabled = True
+        ddp.zero_grad()
+        (_loss(ddp, _data(100 + rank)) * 256.0).backward()
+        scaled = tracker.variances(scale=256.0)
+        for i, p in enumerate(ddp.module.parameters()):
+            grads = torch.stack([g[i] for g in per_rank])
+            torch.testing.assert_close(scaled[p], grads.var(0) / world, rtol=1e-3, atol=1e-7)
     finally:
         dist.destroy_process_group()
 
