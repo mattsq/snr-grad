@@ -343,7 +343,10 @@ class GatedOptimizer(Optimizer):
 
         lr, wd = group["lr"], group["weight_decay"]
         if sf is not None:
-            schedule_free_update_(p, state["z"], update if wd == 0 else update + wd * p.data, sf_lr, sf_c, sf.beta)
+            z = state["z"]
+            if wd != 0:
+                update = update + wd * (z if sf.weight_decay_at == "z" else p.data)
+            schedule_free_update_(p, z, update, sf_lr, sf_c, sf.beta)
         else:
             if wd != 0:
                 p.add_(p, alpha=-lr * wd)

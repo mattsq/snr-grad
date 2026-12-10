@@ -19,6 +19,7 @@ python benchmark_freeze.py              # Freeze vs baseline: memory, backward t
 python benchmark_grokfast.py            # Grokfast with and without the SNR gate
 python benchmark_regimes.py             # Grokfast across dataset sizes and noise levels
 python benchmark_schedulefree.py        # Schedule-free SNRAdamW vs AdamW schedules
+python benchmark_schedulefree_decay.py  # Schedule-free weight decay at y or z (~40 min)
 python benchmark_dopr.py                # DoPr on a test-time-feedback task (--quick)
 python benchmark_dopr_existing.py       # DoPr on the sparse-regression task (--quick)
 ```
@@ -31,7 +32,7 @@ Contents:
 
 - Core gate: [`benchmark.py`](#benchmarkpy----core-snr-gating-evaluation)
 - Optimizer classes: [`benchmark_muon.py`](#benchmark_muonpy----snrmuon-hybrid-evaluation), [`benchmark_spectral.py`](#benchmark_spectralpy----spectral--rotated-optimizer-evaluation), [`benchmark_hard.py`](#benchmark_hardpy----low-rank-matrix-recovery-stress-test), [`benchmark_matrix_defaults.py`](#benchmark_matrix_defaultspy----defaults-of-the-rotated-and-spectral-classes)
-- Training options: [`benchmark_mars_snr.py`](#benchmark_mars_snrpy----mars--cautious-snr-evaluation), [`benchmark_adaptive_threshold.py`](#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts), [`benchmark_freeze.py`](#benchmark_freezepy----freezing-low-snr-parameters), [`benchmark_grokfast.py` and `benchmark_regimes.py`](#benchmark_grokfastpy-and-benchmark_regimespy----grokfast-and-the-data-regime), [`benchmark_schedulefree.py`](#benchmark_schedulefreepy----schedule-free-snradamw)
+- Training options: [`benchmark_mars_snr.py`](#benchmark_mars_snrpy----mars--cautious-snr-evaluation), [`benchmark_adaptive_threshold.py`](#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts), [`benchmark_freeze.py`](#benchmark_freezepy----freezing-low-snr-parameters), [`benchmark_grokfast.py` and `benchmark_regimes.py`](#benchmark_grokfastpy-and-benchmark_regimespy----grokfast-and-the-data-regime), [`benchmark_schedulefree.py`](#benchmark_schedulefreepy----schedule-free-snradamw), [`benchmark_schedulefree_decay.py`](#benchmark_schedulefree_decaypy----weight-decay-at-y-or-z)
 - Variance estimation: [`benchmark_variance_estimators.py`](#benchmark_variance_estimatorspy----variance-backend-comparison)
 - DoPr: [`benchmark_dopr.py` and `benchmark_dopr_existing.py`](#benchmark_doprpy-and-benchmark_dopr_existingpy----double-preconditioning)
 - Stability sensing: [`benchmark_stability_plrf.py` and `benchmark_stability_layers.py`](#benchmark_stability_plrfpy-and-benchmark_stability_layerspy----curvature-aware-stability-sensing)
@@ -201,6 +202,40 @@ nested concentric hyper-spherical shells. See
 [ScheduleFree](training-options.md#schedulefree----iterate-averaging-without-lr-schedules).
 
 **Output:** `benchmarks/benchmark_sf_{curves,summary}.png`
+
+## `benchmark_schedulefree_decay.py` -- Weight decay at `y` or `z`
+
+Tests the SF-NorMuon finding ([arXiv:2605.23061](https://arxiv.org/abs/2605.23061)) that
+schedule-free weight decay evaluated at `y` breaks down in long runs while decay at `z`
+does not. It trains the ResNet-MLP of `benchmark_schedulefree.py` on a fresh minibatch every
+step for 10,000 steps, with `weight_decay=0.1`, 2 seeds, and
+`ScheduleFreeConfig(weight_decay_at="y")` against `"z"`. It logs the test loss at the
+averaged iterate `x`, `||z||` and the gap `||z - x|| / ||x||`
+(`benchmarks/schedulefree_decay_results.json`). Test loss, mean of 2 seeds; chance is
+ln 5 = 1.61:
+
+| Optimizer | lr | Decay at | Best test loss | Final test loss | Final gap |
+|---|---|---|---|---|---|
+| `SNRAdamW` | 3e-3 | `y` | 0.658 | 0.774 | 2.44 |
+| `SNRAdamW` | 3e-3 | `z` | **0.631** | **0.633** | 0.90 |
+| `SNRAdamW` | 1e-2 | `y` | 0.816 | 1.099 | 2.79 |
+| `SNRAdamW` | 1e-2 | `z` | **0.697** | **0.728** | 1.96 |
+| `SNRMuon` | 3e-3 | `y` | 1.353 | 2.119 | 2.32 |
+| `SNRMuon` | 3e-3 | `z` | 1.370 | **1.370** | 0.79 |
+| `SNRMuon` | 1e-2 | `y` | 1.444 | 1.610 | 3.09 |
+| `SNRMuon` | 1e-2 | `z` | **1.108** | 1.712 | 2.28 |
+
+- **Decay at `y` breaks down partway through every run.** Both optimizers reach their best
+  loss around step 2,500-5,000, then the gap between `z` and `x` widens, `||z||` grows
+  again, and the test loss rises (`SNRMuon` at lr 1e-2 falls to chance by step 3,750).
+- **Decay at `z` keeps the gap smaller and the loss level or falling** for the whole run in three of
+  the four settings. In the fourth (`SNRMuon` at lr 1e-2) it postpones the same breakdown
+  from about step 2,500 to step 7,500-10,000, after reaching a much better best loss.
+- The two settings are identical for the first few hundred steps, so the difference is a
+  long-horizon effect, as the paper reports. Every result above is a slow degradation,
+  not a NaN.
+- `SNRMuon` is a weak fit for this small MLP (its best loss is about twice `SNRAdamW`'s),
+  and at lr 3e-2 and 1e-1 it fell to chance with both settings; those runs are omitted.
 
 ## `benchmark_dopr.py` and `benchmark_dopr_existing.py` -- Double preconditioning
 
