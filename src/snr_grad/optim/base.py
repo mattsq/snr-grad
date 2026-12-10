@@ -90,6 +90,14 @@ class GatedOptimizer(Optimizer):
         lr: Learning rate.
         betas: ``(beta1, beta2)`` for the first moment and the denominator.
         rho: EMA coefficient of the gate variance ``s``.
+        grad_variance_smoothing: ``None`` (default) uses each ``step(grad_variances=...)``
+            entry as given, for that step only. A number ``r`` in ``[0, 1)`` keeps a moving
+            average ``r * avg + (1 - r) * entry`` of the entries per parameter (state key
+            ``smoothed_grad_var``, started at the first entry) and gates with it, also on
+            steps that bring no entry for the parameter. Use it with noisy estimates such
+            as :class:`~snr_grad.GradientAccumulationVariance` or
+            :class:`~snr_grad.DataParallelVariance`; 0.9 worked best in
+            ``benchmark_accumulation_variance.py``.
         eps: Added to the square root of the denominator.
         gate_eps: Added to the gate's denominator.
         weight_decay: Decoupled weight decay.
@@ -154,6 +162,10 @@ class GatedOptimizer(Optimizer):
                 raise ValueError(f"Invalid beta{i + 1}: {beta}")
         if not 0 <= group["rho"] < 1:
             raise ValueError(f"Invalid rho: {group['rho']}")
+        smoothing = group.get("grad_variance_smoothing")
+        if smoothing is not None and not (isinstance(smoothing, (int, float)) and not isinstance(smoothing, bool)
+                                          and 0 <= smoothing < 1):
+            raise ValueError(f"Invalid grad_variance_smoothing: {smoothing!r}. Expected None or a number in [0, 1).")
         if group["weight_decay"] < 0:
             raise ValueError(f"Invalid weight_decay: {group['weight_decay']}")
         if group["lambda_pop"] < 0:
@@ -190,7 +202,9 @@ class GatedOptimizer(Optimizer):
             closure: Re-evaluates the model and returns the loss.
             grad_variances: ``{param: variance of the minibatch mean gradient}`` (unbiased
                 per-example variance / batch size), used by the gate in place of the
-                internal ``s_hat`` this step. The internal statistics keep updating.
+                internal ``s_hat`` this step, or folded into a moving average first when
+                the group sets ``grad_variance_smoothing``. The internal statistics keep
+                updating.
             denominator_variances: Same scale; replaces the centered denominator after
                 its warmup. Only for groups with ``denominator="centered"``.
             batch_size, dataset_size: Per-step values for ``alpha="finite"``.
@@ -323,8 +337,20 @@ class GatedOptimizer(Optimizer):
             denom_sq = v / (1.0 - beta2 ** t)
         s_hat = s / (1.0 - rho ** t)
 
-        overridden = grad_variances is not None and p in grad_variances
-        s_gate = grad_variances[p].to(s_hat) if overridden else s_hat
+        external = grad_variances[p] if grad_variances is not None and p in grad_variances else None
+        smoothing = group.get("grad_variance_smoothing")
+        if smoothing is not None:
+            # A moving average of the external estimates; the last average stands in on
+            # steps that bring no new estimate for p.
+            smoothed = state.get("smoothed_grad_var")
+            if external is not None:
+                if smoothed is None:
+                    state["smoothed_grad_var"] = smoothed = external.to(s, copy=True)
+                else:
+                    smoothed.mul_(smoothing).add_(external.to(s), alpha=1.0 - smoothing)
+            external = smoothed
+        overridden = external is not None
+        s_gate = external.to(s_hat) if overridden else s_hat
         gate_args = dict(gate=group["gate"], alpha=alpha, lambda_pop=group["lambda_pop"], gate_eps=group["gate_eps"])
         q = compute_gate(m_hat, s_gate, **gate_args)
 

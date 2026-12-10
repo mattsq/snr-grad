@@ -49,6 +49,7 @@ from snr_grad.variance import (
     tree_batch_size,
     tree_split,
 )
+from snr_grad.parallel_variance import DataParallelVariance, GradientAccumulationVariance
 from snr_grad.curvature import (
     ActivationCurvature,
     CurvatureMetadata,
@@ -135,6 +136,8 @@ __all__ = [
     "mean_gradient",
     "variance_of_mean",
     "backward_with_microbatch_variance",
+    "GradientAccumulationVariance",
+    "DataParallelVariance",
     "per_example_variance_from_batch_mean",
     "compare_gate_with_external_variance",
     "tree_batch_size",

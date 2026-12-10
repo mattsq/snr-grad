@@ -89,6 +89,51 @@ The pieces are public: `microbatch_gradients(model, loss_fn, batch, num_splits=K
 the `K` chunk gradients as a read-only probe (the input of the [stability sensor](stability-sensing.md)), and
 `mean_gradient(grads)` and `variance_of_mean(grads)` reduce them.
 
+## Variance from gradient accumulation and data parallelism
+
+A loop that accumulates gradients over `K` microbatches, or averages them over `W`
+data-parallel ranks, already holds several independent gradients of the same parameters
+before it averages them. Their spread is a within-batch variance estimate that costs no
+extra backward passes. Two helpers in `snr_grad.parallel_variance` collect it:
+
+```python
+from snr_grad import DataParallelVariance, GradientAccumulationVariance, SNRAdamW
+
+opt = SNRAdamW(model.parameters(), lr=3e-4, grad_variance_smoothing=0.9)
+
+# One process, gradient accumulation:
+tracker = GradientAccumulationVariance(model.parameters())
+opt.zero_grad(set_to_none=True)
+for chunk in microbatches:                         # K >= 2
+    (loss_fn(model, chunk) / len(microbatches)).backward()
+    tracker.observe()
+opt.step(grad_variances=tracker.variances())
+
+# Data parallel: a comm hook that all-reduces [g, g * g] together.
+ddp = torch.nn.parallel.DistributedDataParallel(model)
+dp_variance = DataParallelVariance()
+dp_variance.attach(ddp)
+loss_fn(ddp, batch).backward()
+opt.step(grad_variances=dp_variance.variances())
+```
+
+Both return the variance of the gradient the optimizer steps with, on the
+`grad_variances` scale. `GradientAccumulationVariance` keeps two parameter-sized buffers
+while accumulating and needs the gradients cleared before the first microbatch; under DDP
+use `DataParallelVariance`, because the last backward all-reduces `.grad`. The hook doubles
+the gradient communication (in float32); set `dp_variance.enabled = False` on steps that
+do not need an estimate.
+
+**Smooth the estimate.** With `K` or `W` around 2 to 8, a fresh estimate each step is noisy.
+`grad_variance_smoothing=r` makes the optimizer keep a moving average
+`r * avg + (1 - r) * estimate` per parameter and gate with it, also on steps that bring no
+estimate. In [`benchmark_accumulation_variance.py`](benchmarks.md#benchmark_accumulation_variancepy----gate-variance-from-gradient-accumulation)
+the raw estimate made the five stationary tasks 1-9% worse than the internal moving average,
+while `r=0.9` with `K=8` tied it (0.98x for `SNRAdamW`, 1.01x for the best `SNRMuon`) and cut
+the error on drifting and switching targets to 0.50x (`SNRAdamW`) and 0.76x (`SNRMuon`).
+`backward_with_microbatch_variance` gives the same estimate when the whole batch is
+available in one call.
+
 ## Would an estimate change the gate?
 
 `compare_gate_with_external_variance(optimizer, grad_variances)` answers "would this
@@ -121,4 +166,5 @@ spend exact probes only then. See the `benchmark_variance_estimators.py` entry u
   excluded from exact probes by default and a warning is emitted.
 - Microbatch variance is biased if the chunks are not comparable (e.g. strong augmentation
   differences or stateful layers), and is high-variance at small `K`.
-- Estimates are local to the current process; distributed aggregation is out of scope.
+- The estimators above are local to the current process. For data-parallel training, use
+  `DataParallelVariance` ([above](#variance-from-gradient-accumulation-and-data-parallelism)).

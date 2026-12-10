@@ -22,7 +22,7 @@ Variance sources (every arm uses batch 32 per step and the same number of exampl
 
   ema               the optimizer's internal moving average (the current default)
   accum K           the split-batch estimate over K microbatches, fresh every step
-  accum K, smooth r a moving average with coefficient r of the split-batch estimates
+  accum K, smooth r the same, averaged by the optimizer: grad_variance_smoothing=r
 
 Usage:
   python benchmark_accumulation_variance.py            # full run
@@ -145,9 +145,8 @@ def run_one(job: tuple) -> dict:
     torch.set_num_threads(1)
     model, next_batch, loss_fn, metric = make_task(task, seed)
     cls, options = OPTIMIZERS[opt_name]
-    opt = cls(model.parameters(), lr=lr, **options)
     num_splits, smooth = SOURCES[source]
-    smoothed: dict = {}
+    opt = cls(model.parameters(), lr=lr, grad_variance_smoothing=smooth, **options)
     curve: list[float] = []
     start = time.perf_counter()
     for step in range(1, steps + 1):
@@ -160,14 +159,9 @@ def run_one(job: tuple) -> dict:
                 loss.backward()
             variances = None
         else:
+            # The K backwards of an accumulation loop, and the spread of their gradients.
             loss_value, variances = backward_with_microbatch_variance(
                 model, loss_fn, batch, num_splits=num_splits)
-            if smooth is not None:
-                for p, s in variances.items():
-                    acc = smoothed.get(p)
-                    smoothed[p] = s.clone() if acc is None else acc.mul_(smooth).add_(s, alpha=1 - smooth)
-                # Bias correction is unnecessary: the average starts at the first estimate.
-                variances = dict(smoothed)
         if not math.isfinite(loss_value):
             curve.append(float("inf"))
             break
