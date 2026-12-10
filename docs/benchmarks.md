@@ -31,7 +31,7 @@ The centered-denominator studies (`benchmark_whitening.py`,
 Contents:
 
 - Core gate: [`benchmark.py`](#benchmarkpy----core-snr-gating-evaluation)
-- Optimizer classes: [`benchmark_muon.py`](#benchmark_muonpy----snrmuon-hybrid-evaluation), [`benchmark_spectral.py`](#benchmark_spectralpy----spectral--rotated-optimizer-evaluation), [`benchmark_hard.py`](#benchmark_hardpy----low-rank-matrix-recovery-stress-test), [`benchmark_matrix_defaults.py`](#benchmark_matrix_defaultspy----defaults-of-the-rotated-and-spectral-classes)
+- Optimizer classes: [`benchmark_muon.py`](#benchmark_muonpy----snrmuon-hybrid-evaluation), [`benchmark_spectral.py`](#benchmark_spectralpy----spectral--rotated-optimizer-evaluation), [`benchmark_hard.py`](#benchmark_hardpy----low-rank-matrix-recovery-stress-test), [`benchmark_matrix_defaults.py`](#benchmark_matrix_defaultspy----defaults-of-the-rotated-and-spectral-classes), [`benchmark_factored_variance.py`](#benchmark_factored_variancepy----factored-gate-variance)
 - Training options: [`benchmark_mars_snr.py`](#benchmark_mars_snrpy----mars--cautious-snr-evaluation), [`benchmark_adaptive_threshold.py`](#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts), [`benchmark_freeze.py`](#benchmark_freezepy----freezing-low-snr-parameters), [`benchmark_grokfast.py` and `benchmark_regimes.py`](#benchmark_grokfastpy-and-benchmark_regimespy----grokfast-and-the-data-regime), [`benchmark_schedulefree.py`](#benchmark_schedulefreepy----schedule-free-snradamw), [`benchmark_schedulefree_decay.py`](#benchmark_schedulefree_decaypy----weight-decay-at-y-or-z)
 - Variance estimation: [`benchmark_variance_estimators.py`](#benchmark_variance_estimatorspy----variance-backend-comparison), [`benchmark_accumulation_variance.py`](#benchmark_accumulation_variancepy----gate-variance-from-gradient-accumulation)
 - DoPr: [`benchmark_dopr.py` and `benchmark_dopr_existing.py`](#benchmark_doprpy-and-benchmark_dopr_existingpy----double-preconditioning)
@@ -221,6 +221,33 @@ Error relative to `ema` (geometric mean over the task group; below 1 is better):
   model. In a real accumulation loop the `K` backward passes already happen.
 
 **Output:** `benchmarks/accumulation_variance.md`, `benchmarks/accumulation_variance_results.json`
+
+## `benchmark_factored_variance.py` -- Factored gate variance
+
+Compares `gate_variance="full"` with `"factored"` (row and column EMAs rebuilt as their
+rank-one product) for `SNRAdamW` and `SNRMuon(noise_scale="column", betas=(0.95, 0.99))`, on
+the seven tasks of `benchmark_accumulation_variance.py`, with 8 learning rates and 3 seeds.
+It also records the optimizer state size. About 20 minutes on 4 CPUs.
+
+| Task | `SNRAdamW` factored / full | `SNRMuon` column, factored / full |
+|---|---|---|
+| lowrank_rotated | 0.997 | 0.999 |
+| lowrank_aligned | 0.989 | 0.929 |
+| teacher_mlp | 1.010 | 1.007 |
+| noisy_labels | 0.999 | 0.999 |
+| markov_lm | 1.045 | 1.049 |
+| **stationary (geometric mean)** | **1.008** | **0.996** |
+
+- Optimizer state falls from 3.00x to 2.03-2.09x the parameter bytes.
+- The transformer task (`markov_lm`) is worse in every seed (1.04-1.05x for `SNRAdamW`,
+  1.02-1.08x for `SNRMuon`). It is the only task with attention and embedding matrices.
+- The drifting and switching tasks use a 1 x 200 weight, for which the factored form is
+  exact, so they show no difference.
+- A first run also tried one value per row and one per column. Both were worse than the
+  factored form on the stationary tasks (per column 1.06x full for `SNRMuon`) and were not
+  kept.
+
+**Output:** `benchmarks/factored_variance.md`, `benchmarks/factored_variance_results.json`
 
 ## `benchmark_adaptive_threshold.py` -- Adaptive vs static gate under regime shifts
 

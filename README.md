@@ -52,7 +52,7 @@ The default gate, `gate="snr"`, is a smooth shrinker that is robust out of the b
 
 | Capability | What it does | Entry points | Details |
 |---|---|---|---|
-| **SNR gate** | Scales each coordinate's update by its gradient signal-to-noise ratio. Four gate shapes, a finite-dataset correction and an optional centered denominator. | `gate`, `lambda_pop`, `alpha`, `rho`, `denominator` | [Optimizers](docs/optimizers.md#gate-types) |
+| **SNR gate** | Scales each coordinate's update by its gradient signal-to-noise ratio. Four gate shapes, a finite-dataset correction, an optional centered denominator and an optional factored variance state (about a third less optimizer memory). | `gate`, `lambda_pop`, `alpha`, `rho`, `denominator`, `gate_variance` | [Optimizers](docs/optimizers.md#gate-types) |
 | **Update geometries** | The same gated step per coordinate, with MARS, after Muon's Newton-Schulz orthogonalization (optionally with NAMO's noise scale), in a SOAP-style eigenbasis, or in an SVD basis. | `SNRAdamW`, `MARSSNRAdamW`, `SNRMuon`, `RotatedSNRAdamW`, `SpectralSNRMuon` | [Optimizers](docs/optimizers.md#the-five-classes) |
 | **Freezing** | Turns off backward compute for parameters whose gate stays near zero, and rechecks them periodically. | `freeze=FreezeConfig()` | [Training options](docs/training-options.md#freezing-low-snr-parameters-to-save-backward-compute) |
 | **Adaptive thresholds** | Moves `lambda_pop` or `alpha` during training to hold a target gate behaviour, with an optional response to regime shifts. | `adaptive_threshold=AdaptiveThresholdConfig(...)` | [Training options](docs/training-options.md#adaptive-thresholding-self-tuning-the-gate) |
