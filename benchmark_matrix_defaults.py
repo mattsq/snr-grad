@@ -1,10 +1,10 @@
 """
-Should RotatedSNRAdamW and SpectralSNRMuon share the defaults of the other classes?
+Defaults of RotatedSNRAdamW and SpectralSNRMuon.
 
 SNRAdamW and SNRMuon default to ``gate="snr", betas=(0.9, 0.999)``. RotatedSNRAdamW and
-SpectralSNRMuon default to ``gate="soft", betas=(0.9, 0.95)``. This benchmark runs the
-four combinations of gate in {soft, snr} and beta2 in {0.95, 0.999} for both classes, each
-over a learning-rate grid, on five small tasks with weight matrices:
+SpectralSNRMuon used to default to ``gate="soft", betas=(0.9, 0.95)``. This benchmark runs
+the four combinations of gate in {soft, snr} and beta2 in {0.95, 0.999} for both classes,
+each over a learning-rate grid, on five small tasks with weight matrices:
 
   lowrank_rotated  rank-5 64x64 linear map, anisotropic inputs, dense W*   (finite data)
   lowrank_aligned  the same with an axis-aligned W*                        (finite data)
@@ -23,8 +23,13 @@ configuration the learning rate with the lowest mean over seeds is selected. Con
 are then compared by the geometric mean, over tasks, of their best metric divided by the
 best configuration's metric on that task (1.0 = best on every task).
 
+Result (benchmarks/matrix_defaults.md): the "snr" gate is best for RotatedSNRAdamW by a
+wide margin and ties with "soft" for SpectralSNRMuon, so both classes now default to
+``gate="snr"``. beta2 = 0.999 is no better for RotatedSNRAdamW and worse for
+SpectralSNRMuon, so they keep ``betas=(0.9, 0.95)``.
+
 Usage:
-  python benchmark_matrix_defaults.py                 # full run (about 15 minutes on 4 CPUs)
+  python benchmark_matrix_defaults.py                 # full run (about 20 minutes on 4 CPUs)
   python benchmark_matrix_defaults.py --quick         # smoke test
 """
 
@@ -47,10 +52,10 @@ from snr_grad import RotatedSNRAdamW, SpectralSNRMuon
 
 CLASSES = {"RotatedSNRAdamW": RotatedSNRAdamW, "SpectralSNRMuon": SpectralSNRMuon}
 CONFIGS = {
-    "soft / 0.95 (current)": dict(gate="soft", betas=(0.9, 0.95)),
+    "soft / 0.95 (old default)": dict(gate="soft", betas=(0.9, 0.95)),
     "soft / 0.999": dict(gate="soft", betas=(0.9, 0.999)),
-    "snr / 0.95": dict(gate="snr", betas=(0.9, 0.95)),
-    "snr / 0.999 (unified)": dict(gate="snr", betas=(0.9, 0.999)),
+    "snr / 0.95 (new default)": dict(gate="snr", betas=(0.9, 0.95)),
+    "snr / 0.999 (SNRAdamW's)": dict(gate="snr", betas=(0.9, 0.999)),
 }
 LRS = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0]
 TASKS = ["lowrank_rotated", "lowrank_aligned", "teacher_mlp", "noisy_labels", "markov_lm"]
@@ -303,7 +308,7 @@ def report(summary: dict, seeds: list[int]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--seeds", type=int, default=5)
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--quick", action="store_true", help="two learning rates, 100 steps, one seed")
     parser.add_argument("--out", type=Path, default=Path("benchmarks"))

@@ -1116,6 +1116,7 @@ python benchmark.py           # SNRAdamW vs AdamW on sparse regression
 python benchmark_muon.py      # SNRMuon vs SNRAdamW vs AdamW (two-layer network)
 python benchmark_spectral.py  # RotatedSNRAdamW & SpectralSNRMuon vs baselines
 python benchmark_hard.py      # Low-rank matrix recovery stress test
+python benchmark_matrix_defaults.py    # Gate and beta2 defaults of the rotated and spectral classes (~20 min)
 python benchmark_mars_snr.py  # MARSSNRAdamW & MARS+Caution vs baselines
 python benchmark_adaptive_threshold.py  # Adaptive vs static gate under regime shifts
 python benchmark_stability_plrf.py      # Stability sensors on PLRF spikes (~50 min; --quick)
@@ -1150,6 +1151,21 @@ Metrics tracked: relative Frobenius error, left/right singular subspace alignmen
 **Key finding:** RotatedSNRAdamW reduces Frobenius error by ~34% vs AdamW in the aligned+anisotropic regime, but per-coordinate methods are ~2x better when the signal is dense (rotated case). This clearly shows the matrix-basis methods are preconditioners for structured problems, not universal improvements.
 
 **Output:** `benchmarks/benchmark_hardrot_*.png`
+
+### `benchmark_matrix_defaults.py` -- Defaults of the rotated and spectral classes
+
+Runs `RotatedSNRAdamW` and `SpectralSNRMuon` with the gate set to `"soft"` or `"snr"` and beta2 set to 0.95 or 0.999, each at its best learning rate from a grid of eight (3e-4 to 1), on five tasks with five seeds: low-rank matrix recovery with a dense or an axis-aligned target, MLP regression on a noisy teacher, MLP classification with 20% flipped training labels, and a one-block transformer on a random bigram chain.
+
+| Setting | `RotatedSNRAdamW` score | `SpectralSNRMuon` score |
+|---|---|---|
+| `"soft"`, 0.95 (old default) | 1.42 | 1.04 |
+| `"soft"`, 0.999 | 1.46 | 1.04 |
+| `"snr"`, 0.95 (new default) | 1.06 | 1.04 |
+| `"snr"`, 0.999 (as `SNRAdamW`) | 1.08 | 1.07 |
+
+The score is the geometric mean over tasks of a setting's final error divided by the best setting's error on that task; 1.00 means best on every task. With `RotatedSNRAdamW` the `"snr"` gate wins four of the five tasks, by a factor of 3.2 on the language model; the `"soft"` gate wins only the axis-aligned low-rank task, and its best learning rates are 10 to 100 times larger. With `SpectralSNRMuon` the two gates tie overall: `"soft"` is better on the teacher regression and `"snr"` on the language model. Beta2 = 0.999 is no better than 0.95 for `RotatedSNRAdamW` and worse for `SpectralSNRMuon` on the language model. Both classes therefore default to `gate="snr"` and keep `betas=(0.9, 0.95)`. A learning rate tuned for `RotatedSNRAdamW` with the old `"soft"` default is likely too large for the new one.
+
+**Output:** `benchmarks/matrix_defaults.md` (per-task table) and `benchmarks/matrix_defaults_results.json` (every run, with its learning curve)
 
 ### `benchmark_mars_snr.py` -- MARS & Cautious SNR evaluation
 
@@ -1249,7 +1265,7 @@ validated the same way.
 | `eps` | `float` | `1e-8` | Adam denominator epsilon |
 | `gate_eps` | `float` | `1e-12` | Gate denominator epsilon |
 | `weight_decay` | `float` | `0.0` | Decoupled weight decay |
-| `gate` | `"soft" \| "snr" \| "hard" \| "none"` | `"snr"`; `"soft"` for the rotated and spectral classes | Gate type (see Gate types) |
+| `gate` | `"soft" \| "snr" \| "hard" \| "none"` | `"snr"` | Gate type (see Gate types) |
 | `denominator` | `"adam" \| "centered"` | `"adam"` | Scaling statistic for the update |
 | `centered_warmup` | `int` | `50` | Uncentered startup steps per centered parameter |
 | `lambda_pop` | `float` | `1.0` | Population-risk scaling factor |

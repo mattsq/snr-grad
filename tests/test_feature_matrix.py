@@ -343,3 +343,20 @@ def test_per_coordinate_classes_accept_variances_of_every_parameter(cls):
     ((model(x) - y) ** 2).mean().backward()
     opt.step(grad_variances=_variances(list(model.parameters())))
     assert all(torch.isfinite(p).all() for p in model.parameters())
+
+
+# ---------------------------------------------------------------------------
+# Defaults
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("cls", CLASSES, ids=ids)
+def test_defaults(cls):
+    """Every class gates with "snr"; the rotated and spectral classes keep beta2 = 0.95.
+
+    ``benchmark_matrix_defaults.py`` chose both: beta2 = 0.999 was no better for
+    RotatedSNRAdamW and worse for SpectralSNRMuon.
+    """
+    opt = cls(_model().parameters())
+    assert opt.defaults["gate"] == "snr"
+    expected = (0.9, 0.95) if cls in (RotatedSNRAdamW, SpectralSNRMuon) else (0.9, 0.999)
+    assert tuple(opt.defaults["betas"]) == expected

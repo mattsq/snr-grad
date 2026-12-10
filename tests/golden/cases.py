@@ -72,19 +72,20 @@ CASES = [
     Case("muon_pre", lambda p: SNRMuon(p, lr=0.01, gate_placement="before_ns", ns_steps=3)),
     Case("muon_finite_freeze_grok", lambda p: SNRMuon(p, lr=0.01, alpha="finite", batch_size=32, dataset_size=400,
                                                        maximize=True, weight_decay=0.1, **FREEZE, **GROK)),
-    # RotatedSNRAdamW
-    Case("rotated_default", lambda p: RotatedSNRAdamW(p, lr=0.01, basis_update_interval=10)),
+    # RotatedSNRAdamW and SpectralSNRMuon. These cases were recorded when both classes defaulted
+    # to gate="soft"; they pin it, so the default could change to "snr" without new recordings.
+    Case("rotated_default", lambda p: RotatedSNRAdamW(p, lr=0.01, gate="soft", basis_update_interval=10)),
     Case("rotated_covariance_centered", lambda p: RotatedSNRAdamW(
-        p, lr=0.01, basis_update_interval=7, basis_statistic="covariance", denominator="centered",
+        p, lr=0.01, gate="soft", basis_update_interval=7, basis_statistic="covariance", denominator="centered",
         centered_warmup=5)),
     Case("rotated_snr_grok_freeze_max", lambda p: RotatedSNRAdamW(
         p, lr=0.01, gate="snr", basis_update_interval=10, maximize=True, weight_decay=0.1, **FREEZE, **GROK)),
     # SpectralSNRMuon
-    Case("spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01)),
-    Case("spectral_muon_diag", lambda p: SpectralSNRMuon(p, lr=0.01, singular_values="gate")),
-    Case("spectral_adam_full", lambda p: SpectralSNRMuon(p, lr=0.01, coefficients="full")),
+    Case("spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01, gate="soft")),
+    Case("spectral_muon_diag", lambda p: SpectralSNRMuon(p, lr=0.01, gate="soft", singular_values="gate")),
+    Case("spectral_adam_full", lambda p: SpectralSNRMuon(p, lr=0.01, gate="soft", coefficients="full")),
     Case("spectral_muon_full_grok_freeze", lambda p: SpectralSNRMuon(
-        p, lr=0.01, singular_values="gate", coefficients="full", weight_decay=0.1, **FREEZE, **GROK)),
+        p, lr=0.01, gate="soft", singular_values="gate", coefficients="full", weight_decay=0.1, **FREEZE, **GROK)),
     # Schedule-free (formerly SNRScheduleFreeAdamW, SNRScheduleFreeMuon, which gated before
     # Newton-Schulz, RotatedSNRScheduleFreeAdamW and SpectralSNRScheduleFreeMuon)
     Case("sf_adamw_default", lambda p: SNRAdamW(p, lr=0.01, schedule_free=SF), schedule_free=True),
@@ -95,11 +96,12 @@ CASES = [
     Case("sf_muon", lambda p: SNRMuon(p, lr=0.01, gate_placement="before_ns", schedule_free=SF, weight_decay=0.1,
                                       alpha="finite", batch_size=32, dataset_size=400, **GROK), schedule_free=True),
     Case("sf_rotated", lambda p: RotatedSNRAdamW(
-        p, lr=0.01, basis_update_interval=10, weight_decay=0.1, maximize=True,
+        p, lr=0.01, gate="soft", basis_update_interval=10, weight_decay=0.1, maximize=True,
         schedule_free=ScheduleFreeConfig(warmup_steps=3), **GROK),
          schedule_free=True),
-    Case("sf_spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01, schedule_free=SF), schedule_free=True),
+    Case("sf_spectral_adam_diag", lambda p: SpectralSNRMuon(p, lr=0.01, gate="soft", schedule_free=SF), schedule_free=True),
     Case("sf_spectral_muon_full", lambda p: SpectralSNRMuon(
-        p, lr=0.01, singular_values="gate", coefficients="full", weight_decay=0.1, schedule_free=SF, **GROK),
+        p, lr=0.01, gate="soft", singular_values="gate", coefficients="full", weight_decay=0.1, schedule_free=SF,
+        **GROK),
          schedule_free=True),
 ]
