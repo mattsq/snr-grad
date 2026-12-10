@@ -23,9 +23,10 @@ Two control targets are implemented:
 * ``target_active_fraction``: keep a target fraction of coordinates "active"
   (``q >= active_gate_threshold``), which is more interpretable.
 
-The controller lives in :class:`AdaptiveThresholdConfig` and the helper functions
-in this module; the optimizers wire them into ``step()`` around the existing
-``compute_gate`` call.
+The controller lives in :class:`AdaptiveThresholdConfig` and the functions in this
+module. Every gated optimizer takes it as ``adaptive_threshold=`` and stores it in the
+param group as a plain dict; the shared step feeds each gate to an
+:class:`AdaptiveCollector`, which runs the controller on update steps.
 """
 
 from __future__ import annotations
@@ -42,7 +43,6 @@ AdaptiveMode = Literal[
     "off",
     "target_mean_gate",
     "target_active_fraction",
-    "quantile_threshold",
     "shock_then_sparsify",
 ]
 
@@ -53,7 +53,8 @@ class AdaptiveThresholdConfig:
     Configuration for self-tuning the SNR gate threshold.
 
     The controller adapts ``lambda_pop`` (default) and/or ``alpha`` so the gate
-    maintains a target behaviour. Adaptation is per optimizer parameter group.
+    maintains a target behaviour. Adaptation is per optimizer parameter group: each
+    group keeps its own live ``lambda_pop`` / ``alpha`` and controller state.
     """
 
     mode: AdaptiveMode = "off"
@@ -73,8 +74,6 @@ class AdaptiveThresholdConfig:
     max_lambda_pop: float = 1e3
     min_alpha: float = 1e-4
     max_alpha: float = 1e3
-    # Granularity (only "param_group" is implemented for now).
-    granularity: Literal["global", "param_group", "tensor"] = "param_group"
     # Statistic collection.
     max_sampled_elements: int = 100_000
     # Hysteresis: ignore deviations smaller than this, and cap per-update log moves.
@@ -103,13 +102,7 @@ class AdaptiveThresholdConfig:
     shock_separation_threshold: float = 2.0
 
     def __post_init__(self) -> None:
-        valid_modes = {
-            "off",
-            "target_mean_gate",
-            "target_active_fraction",
-            "quantile_threshold",
-            "shock_then_sparsify",
-        }
+        valid_modes = {"off", "target_mean_gate", "target_active_fraction", "shock_then_sparsify"}
         if self.mode not in valid_modes:
             raise ValueError(f"Invalid adaptive mode: {self.mode!r}. Expected one of {valid_modes}.")
         if self.adapt not in {"lambda_pop", "alpha", "both"}:
@@ -261,22 +254,33 @@ def lambda_for_target_active_fraction(
     return min(max(lam, min_lambda), max_lambda)
 
 
-def init_adaptive_group(group: MutableMapping[str, Any]) -> None:
-    """Initialise per-group adaptive state, preserving the user's base thresholds."""
-    cfg: Optional[AdaptiveThresholdConfig] = group.get("adaptive_threshold")
-    if cfg is None or cfg.mode == "off":
-        return
-    if "_adaptive_state" in group:
-        return
-    group["base_lambda_pop"] = group["lambda_pop"]
-    group["base_alpha"] = group["alpha"]
-    group["_adaptive_state"] = {
+def group_adaptive_config(group: Mapping[str, Any]) -> Optional[AdaptiveThresholdConfig]:
+    """The group's adaptive config (stored as a dict or a config), or None when off."""
+    cfg = group.get("adaptive_threshold")
+    if cfg is None:
+        return None
+    if not isinstance(cfg, AdaptiveThresholdConfig):
+        cfg = AdaptiveThresholdConfig(**cfg)
+    return None if cfg.mode == "off" else cfg
+
+
+def _fresh_state() -> dict[str, Any]:
+    return {
         "step": 0,
         "ema_mean_gate": None,
         "ema_active_fraction": None,
         "force_update_countdown": 0,
         "shock_countdown": 0,
     }
+
+
+def init_adaptive_group(group: MutableMapping[str, Any]) -> None:
+    """Initialise per-group adaptive state, preserving the user's base thresholds."""
+    if group_adaptive_config(group) is None or "_adaptive_state" in group:
+        return
+    group["base_lambda_pop"] = group["lambda_pop"]
+    group["base_alpha"] = group["alpha"]
+    group["_adaptive_state"] = _fresh_state()
 
 
 def _should_update(state: Mapping[str, Any], cfg: AdaptiveThresholdConfig) -> bool:
@@ -289,23 +293,6 @@ def _should_update(state: Mapping[str, Any], cfg: AdaptiveThresholdConfig) -> bo
     else:
         interval = cfg.update_interval
     return step % interval == 0
-
-
-def adaptive_pre_step(
-    group: MutableMapping[str, Any],
-) -> tuple[Optional[AdaptiveThresholdConfig], bool]:
-    """
-    Increment the group's adaptive step counter and report whether to collect stats.
-
-    Returns ``(cfg, collect)`` where ``cfg`` is None when adaptation is disabled.
-    """
-    cfg: Optional[AdaptiveThresholdConfig] = group.get("adaptive_threshold")
-    if cfg is None or cfg.mode == "off":
-        return None, False
-    init_adaptive_group(group)
-    state = group["_adaptive_state"]
-    state["step"] += 1
-    return cfg, _should_update(state, cfg)
 
 
 def _update_by_mean_gate(
@@ -502,62 +489,79 @@ def apply_adaptive_update(
         _update_shock_then_sparsify(group, cfg, observed, alpha_value)
     elif cfg.mode == "target_mean_gate":
         _update_by_mean_gate(group, cfg, observed, alpha_value)
-    elif cfg.mode in {"target_active_fraction", "quantile_threshold"}:
+    elif cfg.mode == "target_active_fraction":
         _update_by_active_fraction(group, cfg, observed, alpha_value)
 
 
-def finalize_adaptive_group(
-    group: MutableMapping[str, Any],
-    cfg: Optional[AdaptiveThresholdConfig],
-    collect: bool,
-    *,
-    gate_sums: list,
-    active_sums: list,
-    r_samples: list,
-    elem_count: int,
-    delta_sums: list,
-    delta_count: int,
-    alpha_value: float,
-) -> None:
+class AdaptiveCollector:
+    """Collects one group's gate statistics during a step and runs the controller.
+
+    :meth:`start` advances the group's controller clock and returns a collector only on
+    update steps (None otherwise, so the step does no extra work).
     """
-    Reduce one group's collected statistics and run the controller.
 
-    No-op unless adaptation is enabled and this is an update step. Reductions move a
-    handful of scalars to host memory; this only runs on update steps so the
-    per-step cost is amortised.
-    """
-    if cfg is None or not collect or elem_count == 0:
-        return
+    def __init__(self, cfg: AdaptiveThresholdConfig, alpha_value: float) -> None:
+        self.cfg = cfg
+        self.alpha_value = alpha_value
+        self._gate_sums: list[Tensor] = []
+        self._active_sums: list[Tensor] = []
+        self._r_samples: list[Tensor] = []
+        self._count = 0
+        self._delta_sums: list[Tensor] = []
+        self._delta_count = 0
 
-    device = gate_sums[0].device
-    mean_gate = torch.stack([x.to(device) for x in gate_sums]).sum().item() / elem_count
-    active_fraction = (
-        torch.stack([x.to(device) for x in active_sums]).sum().item() / elem_count
-    )
-    r_cat = torch.cat([x.to(device) for x in r_samples]) if r_samples else None
+    @classmethod
+    def start(cls, group: MutableMapping[str, Any], alpha_value: float) -> Optional["AdaptiveCollector"]:
+        cfg = group_adaptive_config(group)
+        if cfg is None:
+            return None
+        init_adaptive_group(group)
+        state = group["_adaptive_state"]
+        state["step"] += 1
+        return cls(cfg, alpha_value) if _should_update(state, cfg) else None
 
-    observed = AdaptiveObservation(
-        mean_gate=mean_gate,
-        active_fraction=active_fraction,
-        r_samples=r_cat,
-    )
-    apply_adaptive_update(group, cfg, observed, alpha_value)
+    @property
+    def wants_internal_gate(self) -> bool:
+        """Whether :meth:`observe` needs the gate from the internal variance when overridden."""
+        return self.cfg.staleness_detection
 
-    # Staleness: trigger a temporary high-frequency recalibration window.
-    if cfg.staleness_detection and delta_count > 0:
-        gate_delta = (
-            torch.stack([x.to(device) for x in delta_sums]).sum().item() / delta_count
-        )
-        if gate_delta > cfg.stale_gate_delta_threshold:
-            group["_adaptive_state"]["force_update_countdown"] = cfg.stale_boost_steps
+    def observe(self, q: Tensor, m_hat: Tensor, s_gate: Tensor, gate_eps: float,
+                q_internal: Optional[Tensor] = None) -> None:
+        """Record one parameter's gate; ``q_internal`` is the gate without ``grad_variances``."""
+        q = q.detach()
+        self._gate_sums.append(q.sum())
+        self._active_sums.append((q >= self.cfg.active_gate_threshold).sum())
+        r = m_hat.detach().square() / (s_gate.detach() + gate_eps)
+        self._r_samples.append(sample_flat(r, self.cfg.max_sampled_elements))
+        self._count += q.numel()
+        if q_internal is not None:
+            self._delta_sums.append((q - q_internal.detach()).abs().sum())
+            self._delta_count += q.numel()
+
+    def finish(self, group: MutableMapping[str, Any]) -> None:
+        """Reduce the statistics (a few scalars to host) and update the live thresholds."""
+        if self._count == 0:
+            return
+        cfg = self.cfg
+        device = self._gate_sums[0].device
+        mean_gate = torch.stack([x.to(device) for x in self._gate_sums]).sum().item() / self._count
+        active_fraction = torch.stack([x.to(device) for x in self._active_sums]).sum().item() / self._count
+        r_cat = torch.cat([x.to(device) for x in self._r_samples])
+        observed = AdaptiveObservation(mean_gate=mean_gate, active_fraction=active_fraction, r_samples=r_cat)
+        apply_adaptive_update(group, cfg, observed, self.alpha_value)
+
+        # Staleness: trigger a temporary high-frequency recalibration window.
+        if cfg.staleness_detection and self._delta_count > 0:
+            gate_delta = torch.stack([x.to(device) for x in self._delta_sums]).sum().item() / self._delta_count
+            if gate_delta > cfg.stale_gate_delta_threshold:
+                group["_adaptive_state"]["force_update_countdown"] = cfg.stale_boost_steps
 
 
 def get_threshold_state(optimizer: Any) -> dict:
     """Snapshot the live adaptive threshold state, keyed by ``group_<i>``."""
     out: dict = {}
     for i, group in enumerate(optimizer.param_groups):
-        cfg: Optional[AdaptiveThresholdConfig] = group.get("adaptive_threshold")
-        if cfg is None or cfg.mode == "off":
+        if group_adaptive_config(group) is None:
             continue
         state = group.get("_adaptive_state", {})
         alpha = group["alpha"]
@@ -576,16 +580,10 @@ def get_threshold_state(optimizer: Any) -> dict:
 def reset_threshold_state(optimizer: Any) -> None:
     """Restore every adaptive group to its base thresholds and clear controller state."""
     for group in optimizer.param_groups:
-        cfg: Optional[AdaptiveThresholdConfig] = group.get("adaptive_threshold")
-        if cfg is None or cfg.mode == "off":
+        if group_adaptive_config(group) is None:
             continue
         if "base_lambda_pop" in group:
             group["lambda_pop"] = group["base_lambda_pop"]
         if "base_alpha" in group:
             group["alpha"] = group["base_alpha"]
-        group["_adaptive_state"] = {
-            "step": 0,
-            "ema_mean_gate": None,
-            "ema_active_fraction": None,
-            "force_update_countdown": 0,
-        }
+        group["_adaptive_state"] = _fresh_state()

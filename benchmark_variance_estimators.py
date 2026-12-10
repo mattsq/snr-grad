@@ -42,7 +42,6 @@ from snr_grad import (
     compute_gate,
     resolve_alpha,
 )
-from torch.func import functional_call
 
 
 # ---------------------------------------------------------------------------
@@ -135,20 +134,12 @@ def drifting_weights(step, cfg: Config, idx, base, phase):
 
 
 # ---------------------------------------------------------------------------
-# Per-sample / microbatch loss closures for a linear regression head
+# Loss for a linear regression head (shared by every variance estimator)
 # ---------------------------------------------------------------------------
 
-def loss_one_sample(model):
-    """Per-example summed squared error: its gradient is the per-example gradient."""
-    def fn(params, buffers, sample):
-        x, y = sample
-        pred = functional_call(model, (params, buffers), (x.unsqueeze(0),))
-        return ((pred.squeeze(0) - y) ** 2).sum()
-    return fn
-
-
-def microbatch_loss(model, sub_batch):
-    x, y = sub_batch  # y has shape [chunk]; squeeze the model's trailing dim to match.
+def regression_loss(model, batch):
+    """Squared error averaged over examples; on one example, that example's loss."""
+    x, y = batch  # y has shape [chunk]; squeeze the model's trailing dim to match.
     return ((model(x).squeeze(1) - y) ** 2).mean()
 
 
@@ -220,10 +211,10 @@ def _final_s_for_mode(mode, model, opt, rep_batch, exact_est, cfg, probe_interva
     if mode == "ema":
         return state["exp_grad_var"].squeeze() / (1 - cfg.rho ** state["step"])
     if mode in ("exact", "exact_k", "triggered"):
-        return exact_est.estimate(model, loss_one_sample(model), rep_batch)[model.weight].squeeze()
+        return exact_est.estimate(model, regression_loss, rep_batch)[model.weight].squeeze()
     if mode.startswith("micro"):
         k = int(mode.split("_")[1])
-        _, gv = backward_with_microbatch_variance(model, microbatch_loss, rep_batch, num_splits=k)
+        _, gv = backward_with_microbatch_variance(model, regression_loss, rep_batch, num_splits=k)
         opt.zero_grad(set_to_none=True)
         return gv[model.weight].squeeze()
     raise ValueError(mode)
@@ -304,7 +295,7 @@ def run_one(mode: str, cfg: Config, seed: int, probe_interval: int = 10) -> RunR
         if mode.startswith("micro"):
             k = int(mode.split("_")[1])
             last_loss, grad_variances = backward_with_microbatch_variance(
-                model, microbatch_loss, batch, num_splits=k
+                model, regression_loss, batch, num_splits=k
             )
             probe_count += 1
         else:
@@ -312,17 +303,17 @@ def run_one(mode: str, cfg: Config, seed: int, probe_interval: int = 10) -> RunR
             loss.backward()
             last_loss = loss.item()
             if mode == "exact":
-                grad_variances = exact_est.estimate(model, loss_one_sample(model), batch)
+                grad_variances = exact_est.estimate(model, regression_loss, batch)
                 probe_count += 1
             elif mode == "exact_k" and step % probe_interval == 0:
-                grad_variances = exact_est.estimate(model, loss_one_sample(model), batch)
+                grad_variances = exact_est.estimate(model, regression_loss, batch)
                 probe_count += 1
             elif mode == "triggered":
                 # Adaptive freshness: probe to detect staleness, correct for a short window.
                 correcting = step < use_exact_until
                 detecting = step % cfg.probe_every == 0
                 if correcting or detecting:
-                    s_dict = exact_est.estimate(model, loss_one_sample(model), batch)
+                    s_dict = exact_est.estimate(model, regression_loss, batch)
                     probe_count += 1
                     if correcting:
                         grad_variances = s_dict
@@ -376,7 +367,7 @@ def run_one(mode: str, cfg: Config, seed: int, probe_interval: int = 10) -> RunR
 
     # Mechanism metrics: how the internal EMA compares to a fresh exact estimate.
     s_ema = (state["exp_grad_var"].squeeze() / (1 - cfg.rho ** step_num)).detach()
-    s_exact = exact_est.estimate(model, loss_one_sample(model), rep_batch)[model.weight].squeeze().detach()
+    s_exact = exact_est.estimate(model, regression_loss, rep_batch)[model.weight].squeeze().detach()
     log_ema = torch.log(s_ema.clamp_min(1e-12))
     log_exact = torch.log(s_exact.clamp_min(1e-12))
     if torch.std(log_ema) > 0 and torch.std(log_exact) > 0:
@@ -624,7 +615,7 @@ def staleness_trace(cfg: Config, seed: int, probe_every: int = 10):
             t = st["step"]
             s_ema = (st["exp_grad_var"].squeeze() / (1 - cfg.rho ** t)).detach()
             m_hat = (st["exp_avg"].squeeze() / (1 - cfg.beta1 ** t)).detach()
-            s_exact = exact_est.estimate(model, loss_one_sample(model), batch)[model.weight].squeeze().detach()
+            s_exact = exact_est.estimate(model, regression_loss, batch)[model.weight].squeeze().detach()
             d_t = float((torch.log(s_exact.clamp_min(1e-12)) - torch.log(s_ema.clamp_min(1e-12))).abs().median())
             q_ema = compute_gate(m_hat, s_ema, gate=cfg.gate, alpha=alpha_val, lambda_pop=cfg.lambda_pop)
             q_ex = compute_gate(m_hat, s_exact, gate=cfg.gate, alpha=alpha_val, lambda_pop=cfg.lambda_pop)

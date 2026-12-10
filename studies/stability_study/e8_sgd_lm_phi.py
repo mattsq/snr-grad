@@ -22,7 +22,7 @@ from tinylm import MarkovLanguage, TinyLM, lm_loss, output_loss_fn
 from snr_grad import (
     GGNCurvature,
     LowRankCurvature,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     dominant_mode_tail,
     noise_fluctuation_index,
 )
@@ -60,7 +60,7 @@ def main():
                 opt.step()
             params = [p for p in model.parameters() if p.requires_grad]
             b = max(1, c["B"] // 4)
-            grads = collect_microbatch_gradients(model, lm_loss, lang.sample(32 * b, c["L"], gen), num_splits=32)
+            grads = microbatch_gradients(model, lm_loss, lang.sample(32 * b, c["L"], gen), num_splits=32)
             model.eval()
             low = LowRankCurvature.from_proxy(GGNCurvature(model, val[:, :-1], output_loss_fn(val), params=params),
                                               params, rank=32, oversample=8, power_iters=1, trace_probes=8)

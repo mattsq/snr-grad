@@ -25,8 +25,9 @@ probabilities; :class:`StabilityMetrics` therefore exposes an uncalibrated
 
 Main entry points:
 
-* :func:`collect_microbatch_gradients` -- ``K`` disjoint microbatch mean
-  gradients at fixed parameters, leaving ``.grad`` and the RNG as they were.
+* :func:`snr_grad.variance.microbatch_gradients` -- ``K`` disjoint microbatch
+  mean gradients at fixed parameters, leaving ``.grad`` and the RNG as they were
+  (the probe's input; it lives with the variance estimators).
 * :func:`frozen_update_map` -- the one-step linearized update map ``P`` of an
   optimizer at its current state (AdamW, SNRAdamW gated/ungated, SGD, DoPr), or
   an explicit *unsupported* map for nonlinear optimizers (Muon family, ...).
@@ -49,29 +50,14 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
-from snr_grad._core import (
-    MARSSNRAdamW,
-    RotatedSNRAdamW,
-    RotatedSNRScheduleFreeAdamW,
-    SNRAdamW,
-    SNRMuon,
-    SNRScheduleFreeAdamW,
-    SNRScheduleFreeMuon,
-    SpectralSNRMuon,
-    SpectralSNRScheduleFreeMuon,
-    _temporal_denominator_sq,
-    compute_gate,
-    resolve_alpha,
-)
-from snr_grad.activation import ActivationCovarianceSnapshot, DoPr, isolated_activation_capture
-from snr_grad.curvature import CurvatureProxy, ParamDict, preserved_rng
-from snr_grad.variance import tree_batch_size, tree_split
+from snr_grad.optim import GatedOptimizer
+from snr_grad.optim.moments import Moments, moments
+from snr_grad.activation import ActivationCovarianceSnapshot, DoPr
+from snr_grad.curvature import CurvatureProxy, ParamDict
 
 __all__ = [
-    "per_example_variance_from_batch_mean",
-    "collect_microbatch_gradients",
     "FrozenUpdateMap",
     "frozen_update_map",
     "StabilityMetrics",
@@ -82,131 +68,6 @@ __all__ = [
     "ExcursionReport",
     "detect_excursions",
 ]
-
-
-# ---------------------------------------------------------------------------
-# Scale conventions
-# ---------------------------------------------------------------------------
-
-def per_example_variance_from_batch_mean(s: Tensor, batch_size: int) -> Tensor:
-    """Convert a batch-mean gradient variance (``grad_variances`` scale) to per-example.
-
-    ``snr_grad.variance`` and ``SNRAdamW(grad_variances=...)`` use the variance
-    of the *minibatch mean* gradient, ``Var_per_example / b``. Multiply back by
-    ``b`` to recover the per-example scale used by batch-size reasoning. Valid
-    only for independent examples.
-    """
-    if batch_size < 1:
-        raise ValueError(f"batch_size must be >= 1, got {batch_size}.")
-    return s * batch_size
-
-
-# ---------------------------------------------------------------------------
-# Microbatch gradient collection
-# ---------------------------------------------------------------------------
-
-def collect_microbatch_gradients(
-    model: nn.Module,
-    loss_fn: Callable[[nn.Module, Any], Tensor],
-    batch: Any,
-    *,
-    num_splits: int,
-    params: Optional[Sequence[Tensor]] = None,
-    preserve_rng: bool = True,
-    group_ids: Optional[Tensor] = None,
-) -> list[dict[Tensor, Tensor]]:
-    """Return ``K`` microbatch mean gradients at the current parameters.
-
-    Splits ``batch`` into ``num_splits`` equal contiguous chunks (the batch size
-    must be divisible by ``num_splits`` so every chunk mean has the same
-    variance). The existing ``.grad`` of every parameter and (when
-    ``preserve_rng``) the CPU / CUDA RNG state are restored afterwards, and the probe
-    forwards do not reach a live :class:`DoPr`'s activation cache, so a probe
-    between training steps does not change training.
-
-    **Correlated rows must stay in the same microbatch.** If copies of an example,
-    or tokens / windows of one sequence, are spread across microbatches, the
-    microbatch means become positively correlated and the probe *underestimates*
-    the noise (to zero in the limit; see ``studies/stability_study``). Keep
-    correlated rows together (pass ``group_ids``) and count *groups* as the
-    independent units (``microbatch_size`` in :class:`StabilityProbe`).
-
-    Args:
-        model: Module to differentiate.
-        loss_fn: ``loss_fn(model, chunk) -> mean-reduced scalar loss``.
-        batch: Pytree with a leading batch dimension.
-        num_splits: ``K >= 2``.
-        params: Parameters to record (default: all with ``requires_grad``).
-        preserve_rng: Restore RNG state after the probe (dropout etc.).
-        group_ids: Optional ``[N]`` integer ids of correlated rows (sequence /
-            document / duplicate id). Rows are reordered so each group is
-            contiguous, and a ``ValueError`` is raised if any group would straddle
-            two microbatches (choose ``num_splits`` so groups pack evenly).
-
-    Returns:
-        A list of ``K`` dicts ``{param: chunk_mean_grad}`` (detached clones).
-    """
-    if num_splits < 2:
-        raise ValueError(f"num_splits must be >= 2, got {num_splits}.")
-    b = tree_batch_size(batch)
-    if b % num_splits != 0:
-        raise ValueError(
-            f"batch size {b} is not divisible by num_splits={num_splits}; unequal "
-            f"microbatches have unequal variance."
-        )
-    if group_ids is not None:
-        batch = _group_contiguous(batch, group_ids, num_splits)
-    if params is None:
-        params = [p for p in model.parameters() if p.requires_grad]
-    params = list(params)
-    all_params = list(model.parameters())
-    saved_grads = {p: (None if p.grad is None else p.grad.detach().clone()) for p in all_params}
-    out: list[dict[Tensor, Tensor]] = []
-    try:
-        with preserved_rng(preserve_rng), isolated_activation_capture():
-            for chunk in tree_split(batch, num_splits):
-                for p in all_params:
-                    p.grad = None
-                with torch.enable_grad():
-                    loss = loss_fn(model, chunk)
-                    loss.backward()
-                out.append({
-                    p: (p.grad.detach().clone() if p.grad is not None else torch.zeros_like(p))
-                    for p in params
-                })
-    finally:
-        for p in all_params:
-            p.grad = saved_grads[p]
-    return out
-
-
-def _tree_index(batch: Any, idx: Tensor) -> Any:
-    """Index every tensor leaf of a pytree along dim 0; share other leaves."""
-    if isinstance(batch, Tensor):
-        return batch[idx.to(batch.device)]
-    if isinstance(batch, Mapping):
-        return type(batch)({k: _tree_index(v, idx) for k, v in batch.items()})
-    if isinstance(batch, (tuple, list)):
-        return type(batch)(_tree_index(v, idx) for v in batch)
-    return batch
-
-
-def _group_contiguous(batch: Any, group_ids: Tensor, num_splits: int) -> Any:
-    """Reorder rows so groups are contiguous; refuse splits that cut a group."""
-    ids = torch.as_tensor(group_ids).reshape(-1).cpu()
-    n = tree_batch_size(batch)
-    if ids.numel() != n:
-        raise ValueError(f"group_ids has {ids.numel()} entries, batch has {n} rows.")
-    order = torch.sort(ids, stable=True).indices
-    sorted_ids = ids[order]
-    chunk = n // num_splits
-    for k in range(1, num_splits):
-        if bool(sorted_ids[k * chunk - 1] == sorted_ids[k * chunk]):
-            raise ValueError(
-                f"group {int(sorted_ids[k * chunk])} would straddle microbatches {k - 1} "
-                f"and {k}; choose num_splits so that whole groups fill each microbatch."
-            )
-    return _tree_index(batch, order)
 
 
 # ---------------------------------------------------------------------------
@@ -315,23 +176,18 @@ def _adam_map(
     for group in opt.param_groups:
         if group.get("maximize", False):
             return FrozenUpdateMap("adam", False, "maximize=True is not supported")
-        beta1, beta2 = group["betas"]
-        eps = group["eps"]
-        amsgrad = group.get("amsgrad", False)
         for p in group["params"]:
-            st = opt.state.get(p)
-            if not st or "exp_avg_sq" not in st:
+            view = moments(opt, p)
+            if view is None:
                 continue
-            t = int(st["step"]) + 1  # the probe gradient feeds the *next* step
-            bc1 = 1.0 - beta1 ** t
-            bc2 = 1.0 - beta2 ** t
-            v = st["max_exp_avg_sq"] if amsgrad and "max_exp_avg_sq" in st else st["exp_avg_sq"]
+            t = view.step + 1  # the probe gradient feeds the *next* step
+            bc1 = 1.0 - view.beta1 ** t
             g = at_gradient.get(p) if at_gradient is not None else None
             if g is None or linearization != "one_step":
-                denom = (v / bc2).sqrt() + eps
-                pre = _momentum_factor(beta1, bc1, linearization) / denom
+                denom = view.denom_sq(t).sqrt() + view.eps
+                pre = _momentum_factor(view.beta1, bc1, linearization) / denom
             else:
-                pre = _adam_exact_jacobian(st, v, g.detach(), beta1, beta2, eps, bc1, bc2, amsgrad)
+                pre = _adam_exact_jacobian(view, g.detach(), t)
             scales[p] = pre
             precond_means.append(float(pre.mean()))
     if not scales:
@@ -356,29 +212,22 @@ def _adam_map(
     )
 
 
-def _adam_exact_jacobian(
-    st: Mapping[str, Any],
-    v_state: Tensor,
-    g: Tensor,
-    beta1: float,
-    beta2: float,
-    eps: float,
-    bc1: float,
-    bc2: float,
-    amsgrad: bool,
-) -> Tensor:
-    """Diagonal ``d(m_hat / (sqrt(v_hat) + eps)) / dg`` of the next Adam step at ``g``.
+def _adam_exact_jacobian(view: Moments, g: Tensor, t: int) -> Tensor:
+    """Diagonal ``d(m_hat / (sqrt(v_hat) + eps)) / dg`` of Adam's step ``t`` at ``g``.
 
     Adam is coordinate-wise, so the Jacobian is diagonal and exact (including the
     ``g^2`` dependence of the second moment, which matters early in training when
     the bias-corrected ``v_hat`` gives the new gradient a large weight).
     """
-    m_new = beta1 * st["exp_avg"] + (1.0 - beta1) * g
-    v_new = beta2 * st["exp_avg_sq"] + (1.0 - beta2) * g * g
+    beta1, beta2, eps = view.beta1, view.beta2, view.eps
+    bc1, bc2 = 1.0 - beta1 ** t, 1.0 - beta2 ** t
+    exp_avg_sq = view.memories[0]
+    m_new = beta1 * view.exp_avg + (1.0 - beta1) * g
+    v_new = beta2 * exp_avg_sq + (1.0 - beta2) * g * g
     dv = 2.0 * (1.0 - beta2) * g
-    if amsgrad and "max_exp_avg_sq" in st:
-        use_new = v_new > v_state
-        v_new = torch.maximum(v_state, v_new)
+    if view.second is not exp_avg_sq:  # AMSGrad divides by the running maximum
+        use_new = v_new > view.second
+        v_new = torch.maximum(view.second, v_new)
         dv = torch.where(use_new, dv, torch.zeros_like(dv))
     s = (v_new / bc2).sqrt()
     denom = s + eps
@@ -386,54 +235,35 @@ def _adam_exact_jacobian(
     return (1.0 - beta1) / bc1 / denom - (m_new / bc1) * ds / (denom * denom)
 
 
-def _snr_adamw_map(opt: SNRAdamW, linearization: str, gated: bool) -> FrozenUpdateMap:
+def _gated_map(opt: GatedOptimizer, linearization: str, gated: bool) -> FrozenUpdateMap:
+    """Diagonal map of a gated optimizer whose update is a per-coordinate scaling."""
     scales: dict[Tensor, Tensor] = {}
     gate_sum = 0.0
     gate_n = 0
     for group in opt.param_groups:
-        if group.get("maximize", False):
+        if group["maximize"]:
             return FrozenUpdateMap("snr_adamw", False, "maximize=True is not supported")
-        beta1, beta2 = group["betas"]
-        rho = group["rho"]
-        eps = group["eps"]
-        alpha_value = resolve_alpha(
-            group["alpha"],
-            batch_size=group.get("batch_size"),
-            dataset_size=group.get("dataset_size"),
-        )
-        g_alpha = group.get("grokfast_alpha", 0.0)
-        g_lamb = group.get("grokfast_lamb", 0.0)
-        grok = 1.0 + g_lamb * (1.0 - g_alpha) if g_alpha > 0 and g_lamb > 0 else 1.0
+        grokfast = group["grokfast"]
+        grok = 1.0 + grokfast["lamb"] * (1.0 - grokfast["alpha"]) if grokfast is not None else 1.0
         for p in group["params"]:
-            st = opt.state.get(p)
-            if not st or "step" not in st or st.get("frozen", False):
+            view = opt.inspect(p)
+            if view is None or view.frozen:
                 continue
-            t = int(st["step"])
-            bc1_next = 1.0 - beta1 ** (t + 1)
-            bc2_next = 1.0 - beta2 ** (t + 1)
-            if group.get("denominator", "adam") == "centered":
-                # Freeze the temporal estimate. A future externally supplied
-                # minibatch variance is unknown at this checkpoint.
-                denom_sq = _temporal_denominator_sq(st, group, t + 1)
-            else:
-                denom_sq = st["exp_avg_sq"] / bc2_next
-            denom = denom_sq.sqrt() + eps
-            pre = grok * _momentum_factor(beta1, bc1_next, linearization) / denom
+            t = view.step + 1  # the probe gradient feeds the *next* step
+            # A centered denominator is frozen at its temporal estimate: a future
+            # externally supplied minibatch variance is unknown at this checkpoint.
+            denom = view.denom_sq(t).sqrt() + view.eps
+            pre = grok * _momentum_factor(view.beta1, 1.0 - view.beta1 ** t, linearization) / denom
             if gated:
                 # The gate of the most recent step, from the stored state.
-                m_hat = st["exp_avg"] / (1.0 - beta1 ** t)
-                s_hat = st["exp_grad_var"] / (1.0 - rho ** t)
-                q = compute_gate(
-                    m_hat, s_hat, gate=group["gate"], alpha=alpha_value,
-                    lambda_pop=group["lambda_pop"], gate_eps=group["gate_eps"],
-                )
+                q = opt.gate_for(p)
                 pre = pre * q
                 gate_sum += float(q.sum())
                 gate_n += q.numel()
             scales[p] = pre
     if not scales:
         return FrozenUpdateMap(
-            "snr_adamw", False, "optimizer has no SNRAdamW state yet (take a step first)"
+            "snr_adamw", False, "optimizer has no gated state yet (take a step first)"
         )
     g0 = opt.param_groups[0]
     reason = "internal denominator held fixed (excludes per-step variance overrides)"
@@ -505,14 +335,6 @@ def _dopr_map(
     )
 
 
-_NONLINEAR = (
-    SNRMuon, SpectralSNRMuon, SNRScheduleFreeMuon, SpectralSNRScheduleFreeMuon,
-)
-_UNSUPPORTED = (
-    RotatedSNRAdamW, RotatedSNRScheduleFreeAdamW, SNRScheduleFreeAdamW, MARSSNRAdamW,
-)
-
-
 def frozen_update_map(
     optimizer: Any = None,
     *,
@@ -525,13 +347,15 @@ def frozen_update_map(
 
     Args:
         optimizer: ``None`` (plain gradient), ``torch.optim.SGD``, ``Adam``,
-            ``AdamW``, :class:`SNRAdamW`, or :class:`DoPr` wrapping one of these.
-            Anything else returns an *unsupported* map with a reason; the Muon
-            family is unsupported because its orthogonalized update is nonlinear
-            (use :class:`snr_grad.stability_sim.QuadraticStabilitySimulator`,
-            which replays the real step, instead).
-        gated: For SNRAdamW, include the frozen gate ``q`` (``True``) or report
-            the ungated AdamW-equivalent map (``False``).
+            ``AdamW``, a gated optimizer whose ``linearization`` is ``"diagonal"``
+            (:class:`SNRAdamW` without MARS or schedule-free), or :class:`DoPr`
+            wrapping one of these. Anything else returns an *unsupported* map with
+            a reason; the Muon family is unsupported because its orthogonalized
+            update is nonlinear (use
+            :class:`snr_grad.stability_sim.QuadraticStabilitySimulator`, which
+            replays the real step, instead).
+        gated: For a gated optimizer, include the frozen gate ``q`` (``True``) or
+            report the ungated AdamW-equivalent map (``False``).
         linearization: ``"one_step"`` is the Jacobian of the next update with
             respect to the next gradient (momentum factor ``(1-beta1)/bc1``).
             ``"stationary"`` uses the noise std of a converged momentum EMA,
@@ -552,19 +376,20 @@ def frozen_update_map(
         # at_gradient is a raw gradient; after AP the base sees a different one, so
         # the exact Adam Jacobian is not used under DoPr.
         return _dopr_map(optimizer, base, activation_snapshot)
-    if isinstance(optimizer, _NONLINEAR):
-        return FrozenUpdateMap(
-            type(optimizer).__name__, False,
-            "orthogonalized/polar update is nonlinear; a diagonal Adam linearization "
-            "would be wrong. Use a dual-norm GNS baseline or simulator replay.",
-        )
-    if isinstance(optimizer, _UNSUPPORTED):
-        return FrozenUpdateMap(
-            type(optimizer).__name__, False,
-            "no frozen-linear adapter implemented for this optimizer",
-        )
-    if isinstance(optimizer, SNRAdamW):
-        return _snr_adamw_map(optimizer, linearization, gated)
+    if isinstance(optimizer, GatedOptimizer):
+        kind = optimizer.linearization
+        if kind == "nonlinear":
+            return FrozenUpdateMap(
+                type(optimizer).__name__, False,
+                "orthogonalized/polar update is nonlinear; a diagonal Adam linearization "
+                "would be wrong. Use a dual-norm GNS baseline or simulator replay.",
+            )
+        if kind != "diagonal":
+            return FrozenUpdateMap(
+                type(optimizer).__name__, False,
+                "no frozen-linear adapter implemented for this optimizer or its options",
+            )
+        return _gated_map(optimizer, linearization, gated)
     if isinstance(optimizer, (torch.optim.Adam, torch.optim.AdamW)):
         return _adam_map(optimizer, linearization, at_gradient)
     if isinstance(optimizer, torch.optim.SGD):
@@ -790,7 +615,6 @@ class StabilityProbe:
             return self._cache
         t0 = time.perf_counter()
         cost0 = dict(self.curvature.metadata.cost) if self.curvature is not None else {}
-        k = len(self.gradients)
         flat_g = torch.stack([self._flat(g, self.params) for g in self.gradients])
         euclid = flat_g @ flat_g.t()
         cache: dict[str, Any] = {"euclid": euclid}

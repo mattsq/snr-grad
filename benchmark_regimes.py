@@ -18,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from snr_grad import SNRAdamW
+from snr_grad import GrokfastConfig, SNRAdamW
 from benchmark_grokfast import BenchmarkConfig, run_one_seed
 
 def run_regime_sweep():
@@ -75,13 +75,13 @@ def run_regime_sweep():
             grokfast_kwargs = dict(
                 lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
                 alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-                lambda_pop=0.0, grokfast_alpha=cfg.grokfast_alpha, grokfast_lamb=cfg.grokfast_lamb,
+                lambda_pop=0.0, grokfast=GrokfastConfig(alpha=cfg.grokfast_alpha, lamb=cfg.grokfast_lamb),
             )
             
             grokfast_snr_kwargs = dict(
                 lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
                 alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-                lambda_pop=cfg.lambda_pop, grokfast_alpha=cfg.grokfast_alpha, grokfast_lamb=cfg.grokfast_lamb,
+                lambda_pop=cfg.lambda_pop, grokfast=GrokfastConfig(alpha=cfg.grokfast_alpha, lamb=cfg.grokfast_lamb),
             )
             
             baselines = {

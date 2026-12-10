@@ -1,9 +1,8 @@
-"""Tests for the persistent-gate `requires_grad` freezing feature.
+"""Tests for freezing low-SNR parameters (``freeze=FreezeConfig(...)``).
 
-The freeze logic lives in two module-level helpers (`_update_freeze_state` and
-`_maybe_recheck_freeze`) shared by all four optimizers. Tests cover SNRAdamW
-specifically and the other three optimizers via parametrization where the
-behavior is shape-agnostic.
+The freeze stage is shared by every gated optimizer. Tests cover SNRAdamW
+specifically and the other optimizers via parametrization where the behavior is
+shape-agnostic.
 """
 
 import copy
@@ -13,6 +12,7 @@ import torch
 import torch.nn as nn
 
 from snr_grad import (
+    FreezeConfig,
     RotatedSNRAdamW,
     SNRAdamW,
     SNRMuon,
@@ -61,35 +61,35 @@ class TestFreezeConstruction:
     def test_default_freeze_off(self):
         model = nn.Linear(5, 1)
         opt = SNRAdamW(model.parameters())
-        assert opt.defaults["freeze_low_snr"] is False
+        assert opt.defaults["freeze"] is None
 
     @pytest.mark.parametrize("threshold", [-0.1, 1.1, 2.0])
     def test_invalid_threshold_raises(self, threshold):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="freeze_threshold"):
-            SNRAdamW(model.parameters(), freeze_low_snr=True, freeze_threshold=threshold)
+        with pytest.raises(ValueError, match="freeze threshold"):
+            SNRAdamW(model.parameters(), freeze=FreezeConfig(threshold=threshold))
 
     @pytest.mark.parametrize("patience", [0, -5])
     def test_invalid_patience_raises(self, patience):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="freeze_patience"):
-            SNRAdamW(model.parameters(), freeze_low_snr=True, freeze_patience=patience)
+        with pytest.raises(ValueError, match="freeze patience"):
+            SNRAdamW(model.parameters(), freeze=FreezeConfig(patience=patience))
 
     @pytest.mark.parametrize("interval", [0, -1])
     def test_invalid_recheck_raises(self, interval):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="freeze_recheck_interval"):
-            SNRAdamW(model.parameters(), freeze_low_snr=True, freeze_recheck_interval=interval)
+        with pytest.raises(ValueError, match="freeze recheck_interval"):
+            SNRAdamW(model.parameters(), freeze=FreezeConfig(recheck_interval=interval))
 
     @pytest.mark.parametrize("beta", [-0.1, 1.0, 1.5])
     def test_invalid_beta_raises(self, beta):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="freeze_beta"):
-            SNRAdamW(model.parameters(), freeze_low_snr=True, freeze_beta=beta)
+        with pytest.raises(ValueError, match="freeze beta"):
+            SNRAdamW(model.parameters(), freeze=FreezeConfig(beta=beta))
 
     @pytest.mark.parametrize("opt_cls", [SNRAdamW, SNRMuon, RotatedSNRAdamW, SpectralSNRMuon, MARSSNRAdamW])
     def test_count_frozen_method_available(self, opt_cls):
-        """All four optimizers expose count_frozen() returning (params, elems)."""
+        """Every optimizer exposes count_frozen() returning (params, elems)."""
         model = nn.Linear(5, 3)
         opt = opt_cls(model.parameters(), lr=1e-3)
         n_params, n_elems = opt.count_frozen()
@@ -109,11 +109,7 @@ class TestFreezeTriggerSNRAdamW:
         opt = SNRAdamW(
             [p],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=30,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,  # fast EMA so the test runs short
+            freeze=FreezeConfig(threshold=0.5, patience=30, recheck_interval=10_000, beta=0.5),  # fast EMA so the test runs short
         )
         # 60 noise steps is well past patience=30
         _drive_noise_grads(p, opt, n_steps=60)
@@ -129,11 +125,7 @@ class TestFreezeTriggerSNRAdamW:
         opt = SNRAdamW(
             [p],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=20,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=20, recheck_interval=10_000, beta=0.5),
         )
         _drive_signal_grads(p, opt, n_steps=100)
         assert p.requires_grad is True
@@ -141,7 +133,7 @@ class TestFreezeTriggerSNRAdamW:
 
 
 # ---------------------------------------------------------------------------
-# Across all four optimizers
+# Across all optimizers
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize(
@@ -153,16 +145,12 @@ class TestFreezeAcrossOptimizers:
 
     def test_noise_grads_eventually_freeze(self, opt_cls):
         """For each optimizer, sustained-low-gate inputs eventually freeze the param."""
-        # Use a 2D param so all four optimizers exercise their primary branch.
+        # Use a 2D param so every optimizer exercises its matrix geometry.
         p = _make_2d_param(shape=(5, 5))
         opt = opt_cls(
             [p],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=30,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=30, recheck_interval=10_000, beta=0.5),
         )
         _drive_noise_grads(p, opt, n_steps=120)
         assert p.requires_grad is False, (
@@ -173,9 +161,9 @@ class TestFreezeAcrossOptimizers:
         assert n_elems == p.numel()
 
     def test_no_freeze_when_disabled(self, opt_cls):
-        """With freeze_low_snr=False (default), no freezing happens even under noise."""
+        """With freeze=None (default), no freezing happens even under noise."""
         p = _make_2d_param(shape=(5, 5))
-        opt = opt_cls([p], lr=1e-3)  # freeze_low_snr defaults to False
+        opt = opt_cls([p], lr=1e-3)
         _drive_noise_grads(p, opt, n_steps=120)
         assert p.requires_grad is True
         assert opt.count_frozen() == (0, 0)
@@ -193,11 +181,7 @@ class TestFreezeRecheck:
         opt = SNRAdamW(
             [p],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=10,
-            freeze_recheck_interval=25,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=10, recheck_interval=25, beta=0.5),
         )
         # 20 steps: gate collapses, param freezes (patience=10)
         _drive_noise_grads(p, opt, n_steps=20)
@@ -205,10 +189,8 @@ class TestFreezeRecheck:
         assert opt.state[p]["frozen"] is True
 
         # Drive 5 more "no-grad" steps. Frozen param has no grad so optimizer
-        # skips it. _global_step advances each step.
+        # skips it, but the group's freeze clock still advances each step.
         for _ in range(5):
-            # No grad assigned -> p.grad is None -> step body skips param,
-            # but _global_step still increments via _maybe_recheck_freeze.
             opt.step()
 
         # We've called opt.step() 25 times total -> recheck fired on step 25.
@@ -231,11 +213,8 @@ class TestFreezeRespectsUserRequiresGrad:
         opt = SNRAdamW(
             [p_user_frozen, p_active],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=5,
-            freeze_recheck_interval=10,  # fires at step 10, 20, ...
-            freeze_beta=0.5,
+            # The recheck fires at steps 10, 20, ...
+            freeze=FreezeConfig(threshold=0.5, patience=5, recheck_interval=10, beta=0.5),
         )
 
         # Drive the active param with strong signal; user-frozen one has no grad.
@@ -267,11 +246,7 @@ class TestFreezeStateDictRoundtrip:
         opt = SNRAdamW(
             [p],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=10,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=10, recheck_interval=10_000, beta=0.5),
         )
         _drive_noise_grads(p, opt, n_steps=30)
         assert opt.state[p]["frozen"] is True
@@ -286,11 +261,7 @@ class TestFreezeStateDictRoundtrip:
         opt2 = SNRAdamW(
             [p2],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=10,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=10, recheck_interval=10_000, beta=0.5),
         )
         opt2.load_state_dict(sd)
 
@@ -314,11 +285,7 @@ class TestFreezeStateDictRoundtrip:
         opt = opt_cls(
             [p],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=10,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=10, recheck_interval=10_000, beta=0.5),
         )
         _drive_noise_grads(p, opt, n_steps=40)
         assert opt.state[p]["frozen"] is True
@@ -332,11 +299,7 @@ class TestFreezeStateDictRoundtrip:
         opt2 = opt_cls(
             [p2],
             lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=10,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=10, recheck_interval=10_000, beta=0.5),
         )
         opt2.load_state_dict(sd)
 
@@ -352,77 +315,42 @@ class TestFreezeStateDictRoundtrip:
         [SNRAdamW, SNRMuon, RotatedSNRAdamW, SpectralSNRMuon, MARSSNRAdamW],
         ids=["SNRAdamW", "SNRMuon", "RotatedSNRAdamW", "SpectralSNRMuon", "MARSSNRAdamW"],
     )
-    def test_global_step_persists_for_recheck_cadence(self, opt_cls):
+    def test_freeze_clock_persists_for_recheck_cadence(self, opt_cls):
         """
-        Recheck cadence depends on optimizer._global_step. A checkpoint saved
-        mid-cadence must resume with the same counter so the next recheck
-        fires at the correct step.
+        The recheck cadence follows the group's freeze clock, which is saved with
+        the param groups. A checkpoint saved mid-cadence must resume with the same
+        clock so the next recheck fires at the correct step.
         """
         recheck = 25
         p = _make_2d_param(shape=(4,))
-        opt = opt_cls(
-            [p],
-            lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=5,
-            freeze_recheck_interval=recheck,
-            freeze_beta=0.5,
-        )
+        cfg = FreezeConfig(threshold=0.5, patience=5, recheck_interval=recheck, beta=0.5)
+        opt = opt_cls([p], lr=1e-3, freeze=cfg)
         # Drive to freeze well before the first recheck (step 25).
         _drive_noise_grads(p, opt, n_steps=15)
-        assert opt._global_step == 15
+        assert opt.param_groups[0]["freeze_clock"] == 15
         assert opt.state[p]["frozen"] is True
         assert p.requires_grad is False
 
         sd = copy.deepcopy(opt.state_dict())
-        assert sd["_global_step"] == 15
+        assert sd["param_groups"][0]["freeze_clock"] == 15
 
         # Fresh optimizer/param, restore.
         p2 = torch.zeros((4,), requires_grad=True)
-        opt2 = opt_cls(
-            [p2],
-            lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=5,
-            freeze_recheck_interval=recheck,
-            freeze_beta=0.5,
-        )
+        opt2 = opt_cls([p2], lr=1e-3, freeze=cfg)
         opt2.load_state_dict(sd)
-        assert opt2._global_step == 15
+        assert opt2.param_groups[0]["freeze_clock"] == 15
 
-        # Step 9 more times: that puts _global_step at 24 -- still pre-recheck.
+        # Step 9 more times: that puts the clock at 24 -- still pre-recheck.
         for _ in range(9):
-            opt2.step()  # frozen, no grad, no-op step but _global_step bumps
-        assert opt2._global_step == 24
+            opt2.step()  # frozen, no grad, no-op step but the clock advances
+        assert opt2.param_groups[0]["freeze_clock"] == 24
         assert p2.requires_grad is False  # still frozen
 
-        # One more step lands on global_step=25, which is the recheck boundary.
+        # One more step lands on 25, which is the recheck boundary.
         opt2.step()
-        assert opt2._global_step == 25
+        assert opt2.param_groups[0]["freeze_clock"] == 25
         assert p2.requires_grad is True
         assert opt2.state[p2]["frozen"] is False
-
-    def test_load_state_dict_backward_compatible(self):
-        """A state_dict missing _global_step (old checkpoint) loads with _global_step=0."""
-        p = torch.zeros((4,), requires_grad=True)
-        opt = SNRAdamW(
-            [p],
-            lr=1e-3,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=5,
-            freeze_recheck_interval=10,
-            freeze_beta=0.5,
-        )
-        opt._global_step = 7  # pretend a prior run
-        sd = opt.state_dict()
-        sd.pop("_global_step")  # simulate an older checkpoint
-
-        opt2 = SNRAdamW([torch.zeros((4,), requires_grad=True)], lr=1e-3)
-        opt2.load_state_dict(sd)
-        assert opt2._global_step == 0
 
 
 # ---------------------------------------------------------------------------
@@ -432,17 +360,13 @@ class TestFreezeStateDictRoundtrip:
 class TestFreezeStats:
 
     def test_stats_report_frozen_counts(self):
-        """SNRAdamWStats.parameters_frozen and elements_frozen reflect freeze state."""
+        """GateStats.parameters_frozen and elements_frozen reflect freeze state."""
         p = _make_2d_param(shape=(7,))
         opt = SNRAdamW(
             [p],
             lr=1e-3,
             track_stats=True,
-            freeze_low_snr=True,
-            freeze_threshold=0.5,
-            freeze_patience=10,
-            freeze_recheck_interval=10_000,
-            freeze_beta=0.5,
+            freeze=FreezeConfig(threshold=0.5, patience=10, recheck_interval=10_000, beta=0.5),
         )
         # Initially no freeze
         p.grad = torch.randn(7)
@@ -475,10 +399,9 @@ class TestFreezePerGroup:
 
         opt = SNRAdamW(
             [
-                {"params": [p_a], "freeze_low_snr": True, "freeze_threshold": 0.5,
-                 "freeze_patience": 10, "freeze_recheck_interval": 10_000,
-                 "freeze_beta": 0.5},
-                {"params": [p_b], "freeze_low_snr": False},
+                {"params": [p_a], "freeze": {"threshold": 0.5, "patience": 10,
+                                             "recheck_interval": 10_000, "beta": 0.5}},
+                {"params": [p_b], "freeze": None},
             ],
             lr=1e-3,
         )

@@ -31,7 +31,7 @@ from snr_grad import (
     LowRankCurvature,
     PreconditionedCurvature,
     adam_edge_threshold,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     detect_excursions,
     noise_fluctuation_index,
 )
@@ -49,7 +49,7 @@ def indices(lang, model, opt, lr, B, L, val, gen):
             v_hat = st["exp_avg_sq"] / (1 - beta2 ** float(st["step"]))
             prec[p] = 1.0 / (v_hat.sqrt() + eps)
     b = max(1, B // 4)
-    grads = collect_microbatch_gradients(model, lm_loss, lang.sample(K * b, L, gen), num_splits=K)
+    grads = microbatch_gradients(model, lm_loss, lang.sample(K * b, L, gen), num_splits=K)
     model.eval()
     ggn = GGNCurvature(model, val[:, :-1], output_loss_fn(val), params=params)
     low = LowRankCurvature.from_proxy(PreconditionedCurvature(ggn, prec), params, rank=RANK,

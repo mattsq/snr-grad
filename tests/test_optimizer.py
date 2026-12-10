@@ -4,7 +4,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from snr_grad import SNRAdamW, SNRAdamWStats
+from snr_grad import GateStats, GrokfastConfig, SNRAdamW
 
 
 def _make_model_and_loss(dim=10, seed=0):
@@ -142,14 +142,14 @@ class TestSNRAdamWStep:
 # Stats tracking
 # ---------------------------------------------------------------------------
 
-class TestSNRAdamWStats:
+class TestGateStats:
 
     def test_stats_populated_after_step(self):
         model, target = _make_model_and_loss()
         opt = SNRAdamW(model.parameters(), lr=1e-3, track_stats=True)
         _do_step(model, target, opt)
         stats = opt.last_stats
-        assert stats is not None
+        assert isinstance(stats, GateStats)
         assert stats.parameters_seen == 1  # one Linear weight
         assert stats.min_gate >= 0
         assert stats.max_gate <= 1.0
@@ -314,14 +314,16 @@ class TestGrokfastSNR:
 
     def test_grokfast_invalid_params_raises(self):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid grokfast_alpha"):
-            SNRAdamW(model.parameters(), grokfast_alpha=-0.1)
-        with pytest.raises(ValueError, match="Invalid grokfast_lamb"):
-            SNRAdamW(model.parameters(), grokfast_lamb=-0.5)
+        with pytest.raises(ValueError, match="grokfast alpha"):
+            SNRAdamW(model.parameters(), grokfast=GrokfastConfig(alpha=-0.1))
+        with pytest.raises(ValueError, match="grokfast lamb"):
+            SNRAdamW(model.parameters(), grokfast=dict(lamb=-0.5))
+        with pytest.raises(TypeError, match="grokfast must be GrokfastConfig"):
+            SNRAdamW(model.parameters(), grokfast=0.9)
 
     def test_grokfast_g_slow_accumulation(self):
         model, target = _make_model_and_loss(dim=5)
-        opt = SNRAdamW(model.parameters(), lr=1e-3, grokfast_alpha=0.9, grokfast_lamb=2.0)
+        opt = SNRAdamW(model.parameters(), lr=1e-3, grokfast=GrokfastConfig(alpha=0.9, lamb=2.0))
         _do_step(model, target, opt)
         param = list(model.parameters())[0]
         state = opt.state[param]
@@ -333,8 +335,8 @@ class TestGrokfastSNR:
         model1, target1 = _make_model_and_loss(dim=5, seed=42)
         model2, target2 = _make_model_and_loss(dim=5, seed=42)
 
-        opt1 = SNRAdamW(model1.parameters(), lr=1e-2, grokfast_alpha=0.0, grokfast_lamb=0.0)
-        opt2 = SNRAdamW(model2.parameters(), lr=1e-2, grokfast_alpha=0.9, grokfast_lamb=2.0)
+        opt1 = SNRAdamW(model1.parameters(), lr=1e-2)
+        opt2 = SNRAdamW(model2.parameters(), lr=1e-2, grokfast=GrokfastConfig(alpha=0.9, lamb=2.0))
 
         # Run 5 steps to break the initial scale-invariance of Adam updates
         for _ in range(5):

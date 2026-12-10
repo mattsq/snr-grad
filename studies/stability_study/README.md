@@ -245,7 +245,7 @@ estimated / true variance of the batch-mean gradient for a K=8 probe.
 
 Keeping correlated rows in one microbatch gives the right batch noise (counting groups
 as the units gives the right per-example covariance). Spreading them across
-microbatches hides the noise. `collect_microbatch_gradients` now takes `group_ids` and
+microbatches hides the noise. `collect_microbatch_gradients` (now `snr_grad.microbatch_gradients`) takes `group_ids` and
 refuses splits that would cut a group.
 
 ## E6 - network scale and low-rank curvature (`e6_network_scale.py`)
@@ -839,7 +839,7 @@ decoupled weight decay 0.1 to the Muon half.
   `RuntimeWarning` when the noiseless surrogate goes below zero.
 - `StabilityMetrics.risk_trace_ci`: log-scale jackknife-t interval.
 - `min_concentration_dof` default changed from 16 to 15.
-- `collect_microbatch_gradients(group_ids=...)`, with the docstring's shuffling advice
+- `collect_microbatch_gradients(group_ids=...)` (now `microbatch_gradients`), with the docstring's shuffling advice
   corrected.
 - `snr_grad.guard` (E10, E11): `GuardedOptimizer`, `MemoryGuard`, `adam_update_overshoot`;
   E11 added the spectral cap for Muon-style matrices.

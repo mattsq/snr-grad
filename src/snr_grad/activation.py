@@ -103,12 +103,14 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
 import torch
 import torch.distributed as dist
 from torch import Tensor, nn
+
+from snr_grad.optim.wrapper import OptimizerWrapper
 
 __all__ = [
     "ActivationPrecondConfig",
@@ -863,26 +865,28 @@ class ActivationPreconditioner:
 # DoPr wrapper
 # ---------------------------------------------------------------------------
 
-class DoPr:
+class DoPr(OptimizerWrapper):
     """Double Preconditioning: an AP stage in front of any base optimizer.
 
-    A thin delegating wrapper that owns an :class:`ActivationPreconditioner` and a
-    base optimizer. :meth:`step` runs ``ap.precondition_()`` and then
-    ``base.step()``, so the base optimizer transparently consumes the
-    activation-preconditioned gradient. Unknown attributes (e.g. ``train``/
-    ``eval`` on schedule-free optimizers, ``last_stats`` on SNR optimizers) are
-    forwarded to the base optimizer.
+    An :class:`~snr_grad.optim.wrapper.OptimizerWrapper` that owns an
+    :class:`ActivationPreconditioner`: :meth:`step` runs ``ap.precondition_()`` and
+    then ``base.step()``, so the base optimizer transparently consumes the
+    activation-preconditioned gradient. Unknown attributes (e.g. ``train``/``eval``,
+    ``last_stats``) are forwarded to the base optimizer.
 
-    ``DoPr`` is a delegating wrapper, **not** a ``torch.optim.Optimizer`` subclass,
-    so it fails the ``isinstance(opt, Optimizer)`` check that stock
-    ``torch.optim.lr_scheduler`` schedulers enforce. Attach any LR scheduler to the
-    **base** optimizer instead -- ``DoPr.param_groups`` *is* the base's
-    ``param_groups``, so the scheduler still drives the learning rate DoPr uses::
+    Not a ``torch.optim.Optimizer``: attach LR schedulers to the **base** optimizer
+    (``DoPr.param_groups`` *is* the base's ``param_groups``)::
 
         base = SNRAdamW(model.parameters(), lr=3e-4)
         opt = DoPr(base, model)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(base, T_max=1000)
         loss.backward(); opt.step(); opt.zero_grad(); sched.step()
+
+    A ``closure`` is evaluated by DoPr, once, *before* activation preconditioning; the
+    base is then stepped without it. Forwarding it to ``base.step`` would re-run
+    ``backward()`` and overwrite the AP-rewritten gradient, silently making AP a
+    no-op. DoPr is therefore incompatible with optimizers that need several closure
+    evaluations per step (``torch.optim.LBFGS``).
 
     Args:
         base_optimizer:
@@ -893,14 +897,9 @@ class DoPr:
         config:
             An :class:`ActivationPrecondConfig`.
 
-    Example::
-
-        opt = DoPr(SNRAdamW(model.parameters(), lr=3e-4), model)
-        loss.backward(); opt.step(); opt.zero_grad()
-
-    Note: checkpoint via :meth:`state_dict` / :meth:`load_state_dict`. ``DoPr`` is
-    not picklable because the activation hooks hold module closures; use the state
-    dict rather than ``pickle``/``torch.save`` of the object itself.
+    Note: checkpoint via :meth:`state_dict` (``{"base": ..., "ap": ...}``) /
+    :meth:`load_state_dict`. ``DoPr`` is not picklable because the activation hooks
+    hold module closures.
 
     ``DoPr`` is also a context manager and exposes :meth:`remove_hooks`,
     :meth:`reset`, and :attr:`step_count` (delegated to its preconditioner), so a
@@ -910,64 +909,36 @@ class DoPr:
             ...  # hooks removed on exit
     """
 
+    state_key = "ap"
+
     def __init__(
         self,
         base_optimizer: Any,
         model: nn.Module,
         config: Optional[ActivationPrecondConfig] = None,
     ) -> None:
-        self.base = base_optimizer
+        super().__init__(base_optimizer)
         self.ap = ActivationPreconditioner(model, config)
 
-    @torch.no_grad()
-    def step(self, closure: Any = None) -> Any:
-        """Precondition the gradients, then take one base-optimizer step.
-
-        When a ``closure`` is given it is evaluated **here, exactly once** (with
-        grad enabled) to populate ``.grad`` *before* activation preconditioning, and
-        the base optimizer is then stepped without a closure. This is required for
-        correctness: if the closure were forwarded to ``base.step``, the base would
-        re-run ``backward()`` and overwrite the AP-rewritten gradient, silently
-        making AP a no-op. Consequently DoPr is incompatible with optimizers that
-        require *multiple* closure evaluations per step (e.g. ``torch.optim.LBFGS``).
-        """
-        if closure is None:
-            self.ap.precondition_()
-            return self.base.step()
-        with torch.enable_grad():
-            loss = closure()
+    def before_step(self) -> None:
         self.ap.precondition_()
-        self.base.step()
-        return loss
+
+    def extra_state(self) -> dict[str, Any]:
+        return self.ap.state_dict()
+
+    def load_extra_state(self, state: dict[str, Any]) -> None:
+        self.ap.load_state_dict(state)
 
     def zero_grad(self, set_to_none: bool = True) -> None:
         """Zero the base optimizer's grads and clear the AP activation cache."""
-        self.base.zero_grad(set_to_none=set_to_none)
+        super().zero_grad(set_to_none)
         self.ap.zero_grad()
-
-    def state_dict(self) -> dict[str, Any]:
-        """Bundle the base optimizer and AP state dicts."""
-        return {"base": self.base.state_dict(), "ap": self.ap.state_dict()}
-
-    def load_state_dict(self, state: dict[str, Any]) -> None:
-        """Restore from a :meth:`state_dict` bundle."""
-        self.base.load_state_dict(state["base"])
-        self.ap.load_state_dict(state["ap"])
-
-    @property
-    def param_groups(self) -> Any:
-        return self.base.param_groups
-
-    @property
-    def state(self) -> Any:
-        return self.base.state
 
     def remove_hooks(self) -> None:
         """Remove the activation preconditioner's forward hooks.
 
         After this, :meth:`step` still runs the base optimizer but applies no
-        activation preconditioning. Provided explicitly because ``__getattr__``
-        delegates to the *base optimizer*, which has no ``remove_hooks``.
+        activation preconditioning.
         """
         self.ap.remove_hooks()
 
@@ -985,13 +956,3 @@ class DoPr:
 
     def __exit__(self, *exc: Any) -> None:
         self.ap.remove_hooks()
-
-    def __getattr__(self, name: str) -> Any:
-        # Only reached when normal lookup fails; delegate to the base optimizer.
-        # During copy/deepcopy/unpickle ``base`` may not be set yet -- raise
-        # AttributeError (not KeyError) so those protocols work correctly.
-        try:
-            base = self.__dict__["base"]
-        except KeyError:
-            raise AttributeError(name)
-        return getattr(base, name)

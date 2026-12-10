@@ -244,7 +244,7 @@ def _dopr_setup():
 
 
 def test_diagnostics_do_not_touch_live_dopr_cache():
-    from snr_grad import GGNCurvature, collect_microbatch_gradients
+    from snr_grad import GGNCurvature, microbatch_gradients
     from snr_grad.curvature import collect_activation_snapshot
 
     def loss_fn(m, chunk):
@@ -259,7 +259,7 @@ def test_diagnostics_do_not_touch_live_dopr_cache():
                   for m, acc in opt.ap._accum.items()}
         if probe:
             xp, yp = torch.randn(16, 5) * 3, torch.randn(16, 1)
-            collect_microbatch_gradients(model, loss_fn, (xp, yp), num_splits=4)
+            microbatch_gradients(model, loss_fn, (xp, yp), num_splits=4)
             ggn = GGNCurvature(model, xp, lambda out: nn.functional.mse_loss(out, yp))
             ggn.matvec({p: torch.ones_like(p) for p in model.parameters()})
             snap = collect_activation_snapshot(model, lambda m: m(xp))
@@ -309,7 +309,7 @@ def test_low_rank_build_vectors_on_parameter_device():
             self.metadata = CurvatureMetadata(name="recorder", psd=True)
             self.devices = []
 
-        def matvec(self, update):
+        def _matvec(self, update):
             self.devices += [u.device.type for u in update.values()]
             raise RuntimeError("stop")
 

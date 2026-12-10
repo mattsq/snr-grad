@@ -1,5 +1,6 @@
 """
-Benchmark comparing SNRScheduleFreeAdamW against standard AdamW (Flat), AdamW (Cosine), and SNRAdamW
+Benchmark comparing schedule-free SNRAdamW (``schedule_free=ScheduleFreeConfig()``) against
+standard AdamW (Flat), AdamW (Cosine), and SNRAdamW
 on a heavy-duty Deep ResNet-MLP learning nested concentric hyper-spherical shells.
 Plots are saved in the benchmarks/ directory.
 """
@@ -16,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from snr_grad import SNRScheduleFreeAdamW, SNRAdamW
+from snr_grad import SNRAdamW, ScheduleFreeConfig
 
 
 # ---------------------------------------------------------------------------
@@ -234,7 +235,7 @@ def run_experiment(cfg):
     sf_kwargs = dict(
         lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
         alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-        lambda_pop=cfg.lambda_pop, sf_beta=cfg.sf_beta
+        lambda_pop=cfg.lambda_pop, schedule_free=ScheduleFreeConfig(beta=cfg.sf_beta)
     )
 
     results = {}
@@ -242,7 +243,7 @@ def run_experiment(cfg):
         ("AdamW (Flat)", torch.optim.AdamW, adam_flat_kwargs, False, False),
         ("AdamW (Cosine)", torch.optim.AdamW, adam_cosine_kwargs, True, False),
         ("SNRAdamW (Flat)", SNRAdamW, snr_kwargs, False, False),
-        ("SNRScheduleFree", SNRScheduleFreeAdamW, sf_kwargs, False, True),
+        ("SNRScheduleFree", SNRAdamW, sf_kwargs, False, True),
     ]
 
     for name, opt_cls, kwargs, use_sched, is_sf in arms:
@@ -440,7 +441,7 @@ def make_figures(results, cfg, out_dir):
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Benchmark SNRScheduleFreeAdamW against standard baselines.")
+    parser = argparse.ArgumentParser(description="Benchmark schedule-free SNRAdamW against standard baselines.")
     parser.add_argument("--seeds", type=int, default=None, help="Number of random seeds to run.")
     parser.add_argument("--steps", type=int, default=None, help="Number of optimization steps to run.")
     args = parser.parse_args()

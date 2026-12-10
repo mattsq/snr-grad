@@ -41,7 +41,7 @@ from snr_grad import (
     PreconditionedCurvature,
     adam_edge_amplitude,
     adam_edge_threshold,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     detect_excursions,
 )
 
@@ -56,7 +56,7 @@ def indices(lang, model, opt, lr, B, L, val, gen):
         st = opt.state[p]
         P[p] = 1.0 / ((st["exp_avg_sq"] / (1 - beta2 ** float(st["step"]))).sqrt() + 1e-8)
     b = 8
-    grads = collect_microbatch_gradients(model, lm_loss, lang.sample(K * b, L, gen), num_splits=K)
+    grads = microbatch_gradients(model, lm_loss, lang.sample(K * b, L, gen), num_splits=K)
     dev = torch.stack([torch.cat([g[p].reshape(-1) for p in params]) for g in grads])
     sig2 = b * dev.var(0)                                          # per-sequence variance per coord
     flat_floor = 1.0 / ((sig2 / B).sqrt() + 1e-8)

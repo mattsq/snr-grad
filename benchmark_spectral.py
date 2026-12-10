@@ -147,19 +147,19 @@ def run_all(cfg):
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,
             gate="snr", rho=cfg.rho, alpha=cfg.alpha,
             lambda_pop=cfg.lambda_pop,
-            variant="adam_spectral_gate", mode="diag",
+            singular_values="adam", coefficients="diagonal",
         ),
         "Spectral (full)": lambda params: SpectralSNRMuon(
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,
             gate="snr", rho=cfg.rho, alpha=cfg.alpha,
             lambda_pop=cfg.lambda_pop,
-            variant="adam_spectral_gate", mode="full",
+            singular_values="adam", coefficients="full",
         ),
         "Spectral Muon (diag)": lambda params: SpectralSNRMuon(
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,
             gate="snr", rho=cfg.rho, alpha=cfg.alpha,
             lambda_pop=cfg.lambda_pop,
-            variant="muon_spectral_gate", mode="diag",
+            singular_values="gate", coefficients="diagonal",
         ),
         "SNRAdamW": lambda params: SNRAdamW(
             params, lr=cfg.lr, weight_decay=cfg.weight_decay,

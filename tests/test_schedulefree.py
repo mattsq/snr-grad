@@ -1,4 +1,4 @@
-"""Tests for the ScheduleFree variants of the SNR optimizers."""
+"""Tests for schedule-free iterate averaging (``schedule_free=ScheduleFreeConfig(...)``)."""
 
 import copy
 
@@ -7,10 +7,12 @@ import torch
 import torch.nn as nn
 
 from snr_grad import (
-    SNRScheduleFreeAdamW,
-    SNRScheduleFreeMuon,
-    RotatedSNRScheduleFreeAdamW,
-    SpectralSNRScheduleFreeMuon,
+    GrokfastConfig,
+    RotatedSNRAdamW,
+    ScheduleFreeConfig,
+    SNRAdamW,
+    SNRMuon,
+    SpectralSNRMuon,
 )
 
 
@@ -50,12 +52,16 @@ def _train_step_2d(model, x, y, opt):
     return loss.item()
 
 
-ALL_SF_CLASSES = [
-    SNRScheduleFreeAdamW,
-    SNRScheduleFreeMuon,
-    RotatedSNRScheduleFreeAdamW,
-    SpectralSNRScheduleFreeMuon,
-]
+def _schedule_free(cls):
+    """A constructor for ``cls`` with schedule-free averaging on by default."""
+    def build(params, schedule_free=ScheduleFreeConfig(), **kwargs):
+        return cls(params, schedule_free=schedule_free, **kwargs)
+    build.__name__ = cls.__name__
+    return build
+
+
+SNRScheduleFreeAdamW = _schedule_free(SNRAdamW)
+ALL_SF_CLASSES = [_schedule_free(c) for c in (SNRAdamW, SNRMuon, RotatedSNRAdamW, SpectralSNRMuon)]
 
 
 # ---------------------------------------------------------------------------
@@ -68,35 +74,32 @@ class TestConstruction:
     def test_default_construction(self, cls):
         model = nn.Linear(5, 1)
         opt = cls(model.parameters())
-        assert opt.defaults["sf_beta"] == 0.9
-        assert opt.defaults["sf_warmup_steps"] == 0
-        assert opt.defaults["sf_lr_power"] == 2.0
-        assert opt.defaults["sf_r"] == 0.0
-        assert opt.defaults["train_mode"] is True
+        assert opt.defaults["schedule_free"] == dict(beta=0.9, warmup_steps=0, lr_power=2.0, r=0.0)
+        assert opt.param_groups[0]["train_mode"] is True
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
     def test_invalid_sf_beta_zero(self, cls):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid sf_beta"):
-            cls(model.parameters(), sf_beta=0.0)
+        with pytest.raises(ValueError, match="schedule-free beta"):
+            cls(model.parameters(), schedule_free=dict(beta=0.0))
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
     def test_invalid_sf_beta_one(self, cls):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid sf_beta"):
-            cls(model.parameters(), sf_beta=1.0)
+        with pytest.raises(ValueError, match="schedule-free beta"):
+            cls(model.parameters(), schedule_free=dict(beta=1.0))
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
     def test_invalid_warmup_negative(self, cls):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid sf_warmup_steps"):
-            cls(model.parameters(), sf_warmup_steps=-1)
+        with pytest.raises(ValueError, match="schedule-free warmup_steps"):
+            cls(model.parameters(), schedule_free=dict(warmup_steps=-1))
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
     def test_invalid_grokfast_alpha_negative(self, cls):
         model = nn.Linear(5, 1)
-        with pytest.raises(ValueError, match="Invalid grokfast_alpha"):
-            cls(model.parameters(), grokfast_alpha=-0.1)
+        with pytest.raises(ValueError, match="grokfast alpha"):
+            cls(model.parameters(), grokfast=dict(alpha=-0.1))
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +138,7 @@ class TestFirstStepState:
         weight_sums = []
         for _ in range(5):
             _train_step(model, target, opt)
-            weight_sums.append(opt.param_groups[0]["weight_sum"])
+            weight_sums.append(opt.param_groups[0]["sf_weight_sum"])
         # Strictly increasing.
         assert all(b > a for a, b in zip(weight_sums, weight_sums[1:]))
 
@@ -144,7 +147,7 @@ class TestFirstStepState:
         model, target = _make_linear()
         opt = cls(model.parameters(), lr=5e-3)
         _train_step(model, target, opt)
-        assert opt.param_groups[0]["lr_max"] == pytest.approx(5e-3)
+        assert opt.param_groups[0]["sf_lr_max"] == pytest.approx(5e-3)
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +170,7 @@ class TestTrainEvalSwap:
 
     def test_eval_swaps_to_x_identity(self):
         model, target = _make_linear()
-        opt = SNRScheduleFreeAdamW(model.parameters(), lr=1e-2, sf_beta=0.9)
+        opt = SNRScheduleFreeAdamW(model.parameters(), lr=1e-2, schedule_free=ScheduleFreeConfig(beta=0.9))
         for _ in range(5):
             _train_step(model, target, opt)
         p = list(model.parameters())[0]
@@ -234,15 +237,15 @@ class TestWarmup:
     def test_warmup_scales_lr_max_linearly(self):
         model, target = _make_linear()
         opt = SNRScheduleFreeAdamW(
-            model.parameters(), lr=1e-2, sf_warmup_steps=10
+            model.parameters(), lr=1e-2, schedule_free=ScheduleFreeConfig(warmup_steps=10)
         )
         # At step 1, lr_t should be lr * 1/10.
         _train_step(model, target, opt)
-        assert opt.param_groups[0]["lr_max"] == pytest.approx(1e-3)
+        assert opt.param_groups[0]["sf_lr_max"] == pytest.approx(1e-3)
         # By step 10, lr_max should reach full lr.
         for _ in range(9):
             _train_step(model, target, opt)
-        assert opt.param_groups[0]["lr_max"] == pytest.approx(1e-2)
+        assert opt.param_groups[0]["sf_lr_max"] == pytest.approx(1e-2)
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +274,7 @@ class TestGrokfastCombo:
         model, target = _make_linear()
         opt = SNRScheduleFreeAdamW(
             model.parameters(), lr=1e-3,
-            grokfast_alpha=0.9, grokfast_lamb=2.0,
+            grokfast=GrokfastConfig(alpha=0.9, lamb=2.0),
         )
         _train_step(model, target, opt)
         p = list(model.parameters())[0]
@@ -293,13 +296,13 @@ class TestNoOpStepGuard:
         opt = cls(model.parameters(), lr=1e-3)
         # Do one real step so counters initialize.
         _train_step(model, target, opt)
-        k_before = opt.param_groups[0]["k"]
-        weight_sum_before = opt.param_groups[0]["weight_sum"]
+        k_before = opt.param_groups[0]["sf_step"]
+        weight_sum_before = opt.param_groups[0]["sf_weight_sum"]
         # zero_grad with set_to_none=True clears grads; subsequent step() is a no-op.
         opt.zero_grad(set_to_none=True)
         opt.step()
-        assert opt.param_groups[0]["k"] == k_before
-        assert opt.param_groups[0]["weight_sum"] == weight_sum_before
+        assert opt.param_groups[0]["sf_step"] == k_before
+        assert opt.param_groups[0]["sf_weight_sum"] == weight_sum_before
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
     def test_step_with_no_grads_before_first_real_step(self, cls):
@@ -308,11 +311,11 @@ class TestNoOpStepGuard:
         model, target = _make_linear()
         opt = cls(model.parameters(), lr=1e-3)
         opt.step()
-        assert opt.param_groups[0].get("k", 0) == 0
-        assert opt.param_groups[0]["weight_sum"] == 0.0
+        assert opt.param_groups[0].get("sf_step", 0) == 0
+        assert opt.param_groups[0].get("sf_weight_sum", 0.0) == 0.0
         # A real step afterwards still works.
         _train_step(model, target, opt)
-        assert opt.param_groups[0]["k"] == 1
+        assert opt.param_groups[0]["sf_step"] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -354,7 +357,7 @@ class TestStateDict:
             opt.step()
 
         sd = copy.deepcopy(opt.state_dict())
-        weight_sum_before = opt.param_groups[0]["weight_sum"]
+        weight_sum_before = opt.param_groups[0]["sf_weight_sum"]
 
         # Build fresh optimizer and load state.
         model2 = nn.Linear(5, 1)
@@ -362,7 +365,7 @@ class TestStateDict:
         opt2 = SNRScheduleFreeAdamW(model2.parameters(), lr=1e-3)
         opt2.load_state_dict(sd)
 
-        assert opt2.param_groups[0]["weight_sum"] == pytest.approx(weight_sum_before)
+        assert opt2.param_groups[0]["sf_weight_sum"] == pytest.approx(weight_sum_before)
         p_orig = list(model.parameters())[0]
         p_new = list(model2.parameters())[0]
         assert torch.allclose(opt2.state[p_new]["z"], opt.state[p_orig]["z"])

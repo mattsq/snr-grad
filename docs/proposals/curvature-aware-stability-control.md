@@ -309,7 +309,7 @@ The likely worthwhile initial deliverable is **a stability benchmark and a trust
 
 - Tian & Paquette (2026), [*Simulating Training Spikes of Deep Neural Networks by Layer-wise Random Feature Models*](https://arxiv.org/abs/2610.13524): PLRF quadratic spikes, failure of concentration for concentrated power-law spectra, checkpoint-local layerwise stochastic simulation, Adam `beta2` case study.
 - [Existing optimizer-aware batch control proposal](optimizer-aware-batch-control.md): Euclidean, Adam-aware and Muon-aware sensors, direct batch-efficiency measurement, controlled batch/LR actions.
-- [Current optimizer implementation](../../src/snr_grad/_core.py): `SNRAdamW`, spectral variants and moment/gate update semantics.
+- [Current optimizer implementation](../../src/snr_grad/optim/): `SNRAdamW`, spectral variants and moment/gate update semantics.
 - [Variance estimators](../../src/snr_grad/variance.py): exact and microbatch gradient variance, correctly normalized to batch-mean variance.
 - [Activation preconditioner](../../src/snr_grad/activation.py): damped activation covariance and DoPr.
 - [Naganuma et al., *Adaptive Batch Sizes Using Non-Euclidean Gradient Noise Scales*](https://arxiv.org/abs/2602.03001): optimizer-specific gradient noise geometries.

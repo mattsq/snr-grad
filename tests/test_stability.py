@@ -1,6 +1,5 @@
 """Tests for the read-only stability sensor (snr_grad.stability / snr_grad.curvature)."""
 
-import math
 
 import pytest
 import torch
@@ -20,11 +19,11 @@ from snr_grad import (
     StabilityProbe,
     backward_with_microbatch_variance,
     collect_activation_snapshot,
-    collect_microbatch_gradients,
     compute_gate,
     detect_excursions,
     exact_noise_geometry,
     frozen_update_map,
+    microbatch_gradients,
     per_example_variance_from_batch_mean,
     spectrum_metrics,
 )
@@ -113,7 +112,7 @@ def test_unbiased_grad_norm_and_gns():
 def test_trace_matches_microbatch_variance_backend_exactly():
     model, batch = _regression(b=24)
     k = 4
-    grads = collect_microbatch_gradients(model, _mse, batch, num_splits=k)
+    grads = microbatch_gradients(model, _mse, batch, num_splits=k)
     m = StabilityProbe(grads, 24 // k).measure()
     _, gv = backward_with_microbatch_variance(model, _mse, batch, num_splits=k)
     trace = sum(float(per_example_variance_from_batch_mean(s, 24).sum()) for s in gv.values())
@@ -199,7 +198,7 @@ def test_probe_does_not_change_training_state():
     opt.zero_grad(set_to_none=False)
     _mse(model, (x, y)).backward()  # leave a live .grad around
     before = _snapshot(model, opt)
-    grads = collect_microbatch_gradients(model, _mse, (x, y), num_splits=4)
+    grads = microbatch_gradients(model, _mse, (x, y), num_splits=4)
     curv = ActivationCurvature.from_model(model, lambda m: m(x))
     probe = StabilityProbe.from_microbatches(grads, 8, opt, curv)
     probe.measure(lr=1e-2, batch_size=32)
@@ -216,10 +215,10 @@ def test_probe_does_not_change_training_state():
     assert torch.equal(before[4], after[4])
 
 
-def test_collect_microbatch_rejects_unequal_chunks():
+def test_microbatch_gradients_rejects_unequal_chunks():
     model, batch = _regression(b=10)
     with pytest.raises(ValueError, match="divisible"):
-        collect_microbatch_gradients(model, _mse, batch, num_splits=4)
+        microbatch_gradients(model, _mse, batch, num_splits=4)
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +448,7 @@ def test_group_ids_keep_correlated_rows_together():
     x = torch.randn(4, 3).repeat(2, 1)        # rows i and i+4 are duplicates
     y = torch.randn(4, 1).repeat(2, 1)
     ids = torch.arange(4).repeat(2)
-    grads = collect_microbatch_gradients(model, _mse, (x, y), num_splits=2, group_ids=ids)
+    grads = microbatch_gradients(model, _mse, (x, y), num_splits=2, group_ids=ids)
     # Each microbatch holds whole duplicate pairs, i.e. two distinct examples.
     xs = torch.sort(ids, stable=True).indices
     for k, g in enumerate(grads):
@@ -458,5 +457,5 @@ def test_group_ids_keep_correlated_rows_together():
         _mse(model, (x[rows], y[rows])).backward()
         assert torch.allclose(g[model.weight], model.weight.grad)
     with pytest.raises(ValueError, match="straddle"):
-        collect_microbatch_gradients(model, _mse, (x, y), num_splits=4,
-                                     group_ids=torch.tensor([0, 0, 0, 1, 1, 1, 2, 2]))
+        microbatch_gradients(model, _mse, (x, y), num_splits=4,
+                             group_ids=torch.tensor([0, 0, 0, 1, 1, 1, 2, 2]))

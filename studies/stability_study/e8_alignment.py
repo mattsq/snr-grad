@@ -16,7 +16,7 @@ from snr_grad import (
     GGNCurvature,
     LowRankCurvature,
     PreconditionedCurvature,
-    collect_microbatch_gradients,
+    microbatch_gradients,
 )
 
 
@@ -58,7 +58,7 @@ def main():
             if t not in (300, 600):
                 continue
             b = max(1, B // 4)
-            grads = collect_microbatch_gradients(model, lm_loss, lang.sample(32 * b, L, gen), num_splits=32)
+            grads = microbatch_gradients(model, lm_loss, lang.sample(32 * b, L, gen), num_splits=32)
             prec = {}
             for p in model.parameters():
                 st = opt.state[p]

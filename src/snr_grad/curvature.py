@@ -22,10 +22,14 @@ common interface and three backends of increasing cost / generality:
   flagged ``psd=False`` and the stability code refuses to treat it as ``H_plus``.
 
 All backends act on *parameter dicts* ``{live_param_tensor: tensor}`` (the same
-keying as ``grad_variances`` elsewhere in this package). ``quad(u)`` returns
-``u^T H u`` (no factor 1/2). Parameters a backend does not cover contribute
-zero and are listed in ``metadata.uncovered``; check coverage before trusting a
-number. None of these classes modifies parameters, ``.grad`` or optimizer state.
+keying as ``grad_variances`` elsewhere in this package) and share one interface
+(:class:`CurvatureProxy`): ``matvec(u)``, ``quad(u)`` (``u^T H u``, no factor 1/2),
+``bilinear(a, b)``, ``matvec_flat(vec, params=None)`` on flat vectors, the list
+``params`` of parameters the proxy acts on, and ``subspace()``, an orthonormal basis
+of the proxy's range when it is known to be low-rank. Every call is counted in
+``metadata.cost``. Parameters a backend does not cover contribute zero and are
+listed in ``metadata.uncovered``; check coverage before trusting a number. None of
+these classes modifies parameters, ``.grad`` or optimizer state.
 """
 
 from __future__ import annotations
@@ -158,37 +162,73 @@ class CurvatureMetadata:
     )
 
 
-class CurvatureProxy:
-    """Minimal curvature interface.
+def _same_params(a: Sequence[Tensor], b: Sequence[Tensor]) -> bool:
+    return len(a) == len(b) and all(x is y for x, y in zip(a, b))
 
-    Subclasses implement :meth:`matvec`; :meth:`quad` defaults to
-    ``<u, matvec(u)>`` and may be overridden with something cheaper.
+
+class CurvatureProxy:
+    """Common curvature interface.
+
+    Subclasses set ``metadata`` and ``params`` and implement :meth:`_matvec`; they may
+    override :meth:`_quad` (default ``<u, H u>``) and :meth:`_matvec_flat` (default: a
+    dict round trip in ``params`` order) with something cheaper, and :meth:`subspace`
+    when their range is known. The public methods add the cost accounting.
+
+    Attributes:
+        metadata: What the proxy is and how far to trust it.
+        params: The parameters the proxy acts on, in its flattening order.
     """
 
     metadata: CurvatureMetadata
+    params: list[Tensor]
+
+    # -- to implement --------------------------------------------------------
+
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
+        raise NotImplementedError
+
+    def _quad(self, update: ParamDict) -> float:
+        return float(_dot(update, self._matvec(update)))
+
+    def _matvec_flat(self, vec: Tensor) -> Tensor:
+        return flatten_params(self._matvec(unflatten_like(vec, self.params)), self.params)
+
+    # -- public, counted -----------------------------------------------------
 
     def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        raise NotImplementedError
+        """Return ``H u`` as a parameter dict."""
+        t0 = time.perf_counter()
+        out = self._matvec(update)
+        self._count("matvec_calls", t0)
+        return out
 
     def quad(self, update: ParamDict) -> float:
         """Return ``u^T H u`` as a Python float (no factor 1/2)."""
         t0 = time.perf_counter()
-        hv = self._matvec_uncounted(update)
-        val = float(_dot(update, hv))
+        val = self._quad(update)
         self._count("quad_calls", t0)
         return val
 
     def bilinear(self, a: ParamDict, b: ParamDict) -> float:
         """Return ``a^T H b``."""
         t0 = time.perf_counter()
-        hv = self._matvec_uncounted(b)
-        val = float(_dot(a, hv))
+        val = float(_dot(a, self._matvec(b)))
         self._count("matvec_calls", t0)
         return val
 
-    # Subclasses route through these so cost accounting stays in one place.
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        raise NotImplementedError
+    def matvec_flat(self, vec: Tensor, params: Optional[Sequence[Tensor]] = None) -> Tensor:
+        """``H v`` for a flat vector laid out over ``params`` (default: ``self.params``)."""
+        t0 = time.perf_counter()
+        if params is None or _same_params(params, self.params):
+            out = self._matvec_flat(vec)
+        else:
+            out = flatten_params(self._matvec(unflatten_like(vec, params)), params)
+        self._count("matvec_calls", t0)
+        return out
+
+    def subspace(self) -> Optional[Tensor]:
+        """``[n, r]`` orthonormal basis (over ``params``) of the proxy's range, if known."""
+        return None
 
     def _count(self, key: str, t0: float) -> None:
         self.metadata.cost[key] = self.metadata.cost.get(key, 0.0) + 1.0
@@ -307,20 +347,14 @@ class ExactQuadraticCurvature(CurvatureProxy):
         ev = self._evals.clamp_min(0.0).sqrt()
         return ((self._evecs * ev) @ self._evecs.t()).to(self._dense.dtype)
 
-    def matvec_flat(self, vec: Tensor) -> Tensor:
+    def _matvec_flat(self, vec: Tensor) -> Tensor:
         if self._diag is not None:
             return self._diag.to(vec.dtype) * vec
         return self._dense.to(vec.dtype) @ vec
 
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
         vec = flatten_params(update, self.params)
-        return unflatten_like(self.matvec_flat(vec), self.params)
-
-    def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        t0 = time.perf_counter()
-        out = self._matvec_uncounted(update)
-        self._count("matvec_calls", t0)
-        return out
+        return unflatten_like(self._matvec_flat(vec), self.params)
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +444,7 @@ class ActivationCurvature(CurvatureProxy):
             self._entries[snap.weight] = (snap.kind, sigma, scale)
             if snap.sample_count is not None:
                 counts.append(snap.sample_count)
+        self.params = list(self._entries)
 
         uncovered = []
         if params is not None:
@@ -444,15 +479,12 @@ class ActivationCurvature(CurvatureProxy):
         names = {p: n for n, p in model.named_parameters()}
         return cls(snap, params=list(model.parameters()), param_names=names, **kwargs)
 
-    def covered_params(self) -> list[Tensor]:
-        return list(self._entries.keys())
-
     def _apply(self, kind: str, sigma: Tensor, u: Tensor) -> Tensor:
         if kind == "linear":
             return u.to(sigma.dtype) @ sigma  # U C_h (C_h symmetric)
         return u.to(sigma.dtype) * sigma.unsqueeze(1)  # rows scaled by frequency
 
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
         out: dict[Tensor, Tensor] = {}
         for p, u in update.items():
             entry = self._entries.get(p)
@@ -463,14 +495,7 @@ class ActivationCurvature(CurvatureProxy):
             out[p] = (scale * self._apply(kind, sigma, u)).to(u.dtype)
         return out
 
-    def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        t0 = time.perf_counter()
-        out = self._matvec_uncounted(update)
-        self._count("matvec_calls", t0)
-        return out
-
-    def quad(self, update: ParamDict) -> float:
-        t0 = time.perf_counter()
+    def _quad(self, update: ParamDict) -> float:
         total = 0.0
         for p, u in update.items():
             entry = self._entries.get(p)
@@ -483,7 +508,6 @@ class ActivationCurvature(CurvatureProxy):
                 total += scale * float(((u64 @ s64) * u64).sum())
             else:
                 total += scale * float((u64.square().sum(dim=1) * s64).sum())
-        self._count("quad_calls", t0)
         return total
 
 
@@ -591,7 +615,7 @@ class GGNCurvature(_FunctionalCurvature):
             (hv,) = torch.autograd.grad(g, o, grad_outputs=v.detach(), allow_unused=True)
         return torch.zeros_like(o) if hv is None else hv.detach()
 
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
         from torch.func import vjp
 
         with torch.enable_grad():
@@ -600,23 +624,14 @@ class GGNCurvature(_FunctionalCurvature):
             cot = pullback(hju)
         return {p: c.detach() for p, c in zip(self.params, cot)}
 
-    def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        t0 = time.perf_counter()
-        out = self._matvec_uncounted(update)
-        self._count("matvec_calls", t0)
-        return out
-
-    def quad(self, update: ParamDict) -> float:
-        t0 = time.perf_counter()
+    def _quad(self, update: ParamDict) -> float:
         with torch.enable_grad():
             ju, hju, _ = self._jvp_and_hout(update)
-        val = float((ju.detach().to(torch.float64) * hju.detach().to(torch.float64)).sum())
-        self._count("quad_calls", t0)
-        return val
+        return float((ju.detach().to(torch.float64) * hju.detach().to(torch.float64)).sum())
 
 
 class HessianCurvature(_FunctionalCurvature):
-    """True loss Hessian via forward-over-reverse HVP. **Possibly indefinite.**
+    """True loss Hessian via reverse-over-reverse HVP. **Possibly indefinite.**
 
     Marked ``psd=False``: the stability probe reports its ``quad`` values but will
     not derive PSD-only quantities (effective rank / concentration) from it.
@@ -647,20 +662,23 @@ class HessianCurvature(_FunctionalCurvature):
             uncovered=self._uncovered,
         )
 
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        from torch.func import grad, jvp
-
-        loss = lambda *ps: self.output_loss(self._call(ps, self.inputs))  # noqa: E731
-        g = grad(loss, argnums=tuple(range(len(self.params))))
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
+        # Double backward rather than forward-over-reverse: the latter fails for some
+        # built-in losses (``F.mse_loss`` raises "ZeroTensors are immutable").
+        tangents = self._tangents(update)
+        hv = [torch.zeros_like(p) for p in self._primals]
         with torch.enable_grad():
-            _, hv = jvp(g, self._primals, self._tangents(update))
-        return {p: h.detach() for p, h in zip(self.params, hv)}
-
-    def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        t0 = time.perf_counter()
-        out = self._matvec_uncounted(update)
-        self._count("matvec_calls", t0)
-        return out
+            primals = tuple(p.detach().requires_grad_(True) for p in self._primals)
+            loss = self.output_loss(self._call(primals, self.inputs))
+            grads = torch.autograd.grad(loss, primals, create_graph=True, allow_unused=True)
+            live = [i for i, g in enumerate(grads) if g is not None and g.requires_grad]
+            if live:                                   # else the loss is linear in params
+                second = torch.autograd.grad(
+                    [grads[i] for i in live], primals,
+                    grad_outputs=[tangents[i] for i in live], allow_unused=True,
+                )
+                hv = [h.detach() if h is not None else z for h, z in zip(second, hv)]
+        return dict(zip(self.params, hv))
 
 
 # ---------------------------------------------------------------------------
@@ -780,8 +798,7 @@ class LowRankCurvature(CurvatureProxy):
             build_matvecs=calls, build_seconds=time.perf_counter() - t0,
         )
 
-    def matvec_flat(self, v: Tensor) -> Tensor:
-        """``H v`` for a flat vector (no dict round trip; used by the simulator)."""
+    def _matvec_flat(self, v: Tensor) -> Tensor:
         vecs = self.eigenvectors if self.eigenvectors.dtype == v.dtype else self.eigenvectors.to(v.dtype)
         coef = vecs.t() @ v
         out = vecs @ (self.eigenvalues.to(v.dtype) * coef)
@@ -789,14 +806,12 @@ class LowRankCurvature(CurvatureProxy):
             out = out + self.residual * (v - vecs @ coef)
         return out
 
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        return unflatten_like(self.matvec_flat(flatten_params(update, self.params)), self.params)
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
+        return unflatten_like(self._matvec_flat(flatten_params(update, self.params)), self.params)
 
-    def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        t0 = time.perf_counter()
-        out = self._matvec_uncounted(update)
-        self._count("matvec_calls", t0)
-        return out
+    def subspace(self) -> Tensor:
+        """The eigenvectors: the range of the top-``rank`` part."""
+        return self.eigenvectors
 
 
 class PreconditionedCurvature(CurvatureProxy):
@@ -810,6 +825,7 @@ class PreconditionedCurvature(CurvatureProxy):
     def __init__(self, base: CurvatureProxy, precond: ParamDict) -> None:
         self.base = base
         self.root = {p: d.clamp_min(0.0).sqrt() for p, d in precond.items()}
+        self.params = [p for p in base.params if p in self.root]
         self.metadata = CurvatureMetadata(
             name=f"preconditioned[{base.metadata.name}]",
             psd=base.metadata.psd,
@@ -822,11 +838,5 @@ class PreconditionedCurvature(CurvatureProxy):
         return {p: (u * self.root[p].to(u.dtype)) if p in self.root else torch.zeros_like(u)
                 for p, u in update.items()}
 
-    def _matvec_uncounted(self, update: ParamDict) -> dict[Tensor, Tensor]:
+    def _matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
         return self._scale(self.base.matvec(self._scale(update)))
-
-    def matvec(self, update: ParamDict) -> dict[Tensor, Tensor]:
-        t0 = time.perf_counter()
-        out = self._matvec_uncounted(update)
-        self._count("matvec_calls", t0)
-        return out

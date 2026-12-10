@@ -50,7 +50,7 @@ from snr_grad import (
     QuadraticStabilitySimulator,
     SNRAdamW,
     StabilityProbe,
-    collect_microbatch_gradients,
+    microbatch_gradients,
     detect_excursions,
 )
 
@@ -145,7 +145,7 @@ def checkpoint_analysis(task, model, opt, name, lr, cfg, seed):
     # Probe from K real microbatches.
     batch = task.sample(cfg.probe_k * cfg.batch_size, gen)
     t0 = time.perf_counter()
-    grads = collect_microbatch_gradients(model, mse, batch, num_splits=cfg.probe_k)
+    grads = microbatch_gradients(model, mse, batch, num_splits=cfg.probe_k)
     out["probe_grad_seconds"] = time.perf_counter() - t0
 
     out_loss = lambda o: 0.5 * ((o - task.y_val) ** 2).sum(1).mean()  # noqa: E731

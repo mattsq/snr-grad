@@ -15,7 +15,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from snr_grad import MARSSNRAdamW, SNRAdamW, compute_gate, resolve_alpha
+from snr_grad import MARSConfig, MARSSNRAdamW, SNRAdamW, compute_gate, resolve_alpha
 
 
 # ---------------------------------------------------------------------------
@@ -159,15 +159,15 @@ def run_experiment(cfg):
     mars_kwargs = dict(
         lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
         alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-        lambda_pop=cfg.lambda_pop, gamma=cfg.gamma, mars_clip=cfg.mars_clip,
-        optimize_1d=False, caution=False, track_stats=True
+        lambda_pop=cfg.lambda_pop, track_stats=True,
+        mars=MARSConfig(gamma=cfg.gamma, clip=cfg.mars_clip, apply_to_1d=False, caution=False),
     )
     
     mars_caution_kwargs = dict(
         lr=cfg.lr, weight_decay=cfg.weight_decay, gate="snr", rho=cfg.rho,
         alpha=cfg.alpha, batch_size=cfg.batch_size, dataset_size=cfg.n_train,
-        lambda_pop=cfg.lambda_pop, gamma=cfg.gamma, mars_clip=cfg.mars_clip,
-        optimize_1d=False, caution=True, track_stats=True
+        lambda_pop=cfg.lambda_pop, track_stats=True,
+        mars=MARSConfig(gamma=cfg.gamma, clip=cfg.mars_clip, apply_to_1d=False, caution=True),
     )
 
     results = {}

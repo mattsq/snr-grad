@@ -32,7 +32,7 @@ import torch
 from torch import Tensor, nn
 
 from snr_grad.activation import ActivationCovarianceSnapshot, DoPr
-from snr_grad.curvature import CurvatureProxy, LowRankCurvature, flatten_params, unflatten_like
+from snr_grad.curvature import CurvatureProxy, LowRankCurvature, flatten_params
 from snr_grad.stability import ExcursionReport, StabilityProbe, detect_excursions
 
 __all__ = [
@@ -429,8 +429,9 @@ class QuadraticStabilitySimulator:
         loss0: Surrogate loss at the checkpoint (only shifts the curve; must be
             positive for relative excursions to be meaningful).
         subspace: ``[n, r]`` orthonormal basis onto which ``g0`` and the noise are
-            projected, or ``"auto"`` (default: the eigenvectors of a
-            :class:`~snr_grad.curvature.LowRankCurvature`, otherwise no projection).
+            projected, or ``"auto"`` (default: ``curvature.subspace()``, e.g. the
+            eigenvectors of a :class:`~snr_grad.curvature.LowRankCurvature`, which must
+            then be built over the same ``params``; no projection if it has none).
             Without it a truncated curvature leaves ``g0`` components with almost no
             restoring curvature and the surrogate loss falls without bound (on an
             MLP it went from 0.06 to -1.08), which makes relative excursions
@@ -462,7 +463,15 @@ class QuadraticStabilitySimulator:
         if isinstance(subspace, str):
             if subspace != "auto":
                 raise ValueError(f"subspace must be a tensor, None or 'auto', got {subspace!r}.")
-            subspace = getattr(curvature, "eigenvectors", None)
+            subspace = curvature.subspace()
+            same = len(curvature.params) == len(self.params) and all(
+                a is b for a, b in zip(curvature.params, self.params)
+            )
+            if subspace is not None and not same:
+                raise ValueError(
+                    "curvature.subspace() is laid out over different parameters than the "
+                    "simulator's; pass subspace= explicitly (or None)."
+                )
         self.subspace = None if subspace is None else subspace.detach().to(self.grad0.dtype)
         if self.subspace is not None:
             if self.subspace.shape[0] != self.grad0.numel():
@@ -545,11 +554,7 @@ class QuadraticStabilitySimulator:
         return basis @ (basis.t() @ v)
 
     def _hvp(self, delta: Tensor) -> Tensor:
-        flat_mv = getattr(self.curvature, "matvec_flat", None)
-        if flat_mv is not None:
-            return flat_mv(delta).to(delta.dtype)
-        hv = self.curvature.matvec(unflatten_like(delta, self.params))
-        return flatten_params(hv, self.params).to(delta.dtype)
+        return self.curvature.matvec_flat(delta, self.params).to(delta.dtype)
 
     def surrogate_loss(self, delta: Tensor, hdelta: Optional[Tensor] = None) -> float:
         """``L_hat(theta0 + delta)`` (accumulated in the parameters' dtype)."""
