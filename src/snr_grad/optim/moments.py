@@ -25,7 +25,7 @@ Basis = Literal["coordinate", "rotated", "spectral"]
 
 
 
-GATE_VARIANCES = ("full", "factored", "row", "column")
+GATE_VARIANCES = ("full", "factored")
 #: State keys of a factored gate variance: EMAs of the squared deviation's row and column means.
 FACTOR_KEYS = ("exp_grad_var_row", "exp_grad_var_col")
 
@@ -36,10 +36,8 @@ def init_gate_variance(state, g: Tensor, mode: str, buffer) -> None:
         state["exp_grad_var"] = buffer()
         return
     rows, cols = g.shape
-    if mode in ("factored", "row"):
-        state["exp_grad_var_row"] = torch.zeros(rows, dtype=g.dtype, device=g.device)
-    if mode in ("factored", "column"):
-        state["exp_grad_var_col"] = torch.zeros(cols, dtype=g.dtype, device=g.device)
+    state["exp_grad_var_row"] = torch.zeros(rows, dtype=g.dtype, device=g.device)
+    state["exp_grad_var_col"] = torch.zeros(cols, dtype=g.dtype, device=g.device)
 
 
 def update_gate_variance_(state, deviation: Tensor, rho: float) -> None:
@@ -48,30 +46,24 @@ def update_gate_variance_(state, deviation: Tensor, rho: float) -> None:
         state["exp_grad_var"].mul_(rho).addcmul_(deviation, deviation, value=1.0 - rho)
         return
     dev2 = deviation.square()
-    if "exp_grad_var_row" in state:
-        state["exp_grad_var_row"].mul_(rho).add_(dev2.mean(1), alpha=1.0 - rho)
-    if "exp_grad_var_col" in state:
-        state["exp_grad_var_col"].mul_(rho).add_(dev2.mean(0), alpha=1.0 - rho)
+    state["exp_grad_var_row"].mul_(rho).add_(dev2.mean(1), alpha=1.0 - rho)
+    state["exp_grad_var_col"].mul_(rho).add_(dev2.mean(0), alpha=1.0 - rho)
 
 
 def gate_variance(state) -> Optional[Tensor]:
     """The gate variance EMA (not bias-corrected) at full size, rebuilt from factors if needed.
 
-    Factored (rows and columns): ``row_i * col_j / mean(row)``, the rank-one
-    reconstruction Adafactor uses for the second moment. One factor: broadcast it.
+    Factored: ``row_i * col_j / mean(row)``, the rank-one reconstruction Adafactor uses
+    for the second moment. It is exact when the full EMA has rank one.
     """
     if "exp_grad_var" in state:
         return state["exp_grad_var"]
     row, col = state.get("exp_grad_var_row"), state.get("exp_grad_var_col")
-    if row is not None and col is not None:
-        total = row.mean()
-        out = torch.outer(row, col) / total.clamp_min(torch.finfo(row.dtype).tiny)
-        return torch.where(total > 0, out, torch.zeros_like(out))
-    if row is not None:
-        return row[:, None].expand(-1, state["exp_avg"].shape[1])
-    if col is not None:
-        return col[None, :].expand(state["exp_avg"].shape[0], -1)
-    return None
+    if row is None or col is None:
+        return None
+    total = row.mean()
+    out = torch.outer(row, col) / total.clamp_min(torch.finfo(row.dtype).tiny)
+    return torch.where(total > 0, out, torch.zeros_like(out))
 
 @dataclass(frozen=True)
 class Moments:

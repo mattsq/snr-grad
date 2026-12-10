@@ -14,6 +14,7 @@ validated the same way.
 | `lr` | `float` | `1e-3` | Learning rate |
 | `betas` | `tuple[float, float]` | `(0.9, 0.999)`; `(0.9, 0.95)` for the rotated and spectral classes | Adam moment coefficients |
 | `rho` | `float` | `0.99` | EMA coefficient for gradient variance |
+| `gate_variance` | `"full" \| "factored"` | `"full"` | Store the gate variance of per-coordinate matrices as row and column factors (about a third less optimizer memory; see [Factored gate variance](optimizers.md#factored-gate-variance-gate_variance)) |
 | `grad_variance_smoothing` | `float \| None` | `None` | Moving-average coefficient for `step(grad_variances=...)` entries; the average also gates steps without an entry (see [Variance from accumulation and data parallelism](variance-estimation.md#variance-from-gradient-accumulation-and-data-parallelism)) |
 | `eps` | `float` | `1e-8` | Adam denominator epsilon |
 | `gate_eps` | `float` | `1e-12` | Gate denominator epsilon |

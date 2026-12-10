@@ -1,4 +1,4 @@
-"""The gate_variance option: full, factored, per-row and per-column gate variance state."""
+"""The gate_variance option: a full or a factored gate variance state."""
 
 from __future__ import annotations
 
@@ -29,8 +29,6 @@ def _train(model, opt, steps=6, start=0):
 @pytest.mark.parametrize("mode,keys", [
     ("full", {"exp_grad_var"}),
     ("factored", {"exp_grad_var_row", "exp_grad_var_col"}),
-    ("row", {"exp_grad_var_row"}),
-    ("column", {"exp_grad_var_col"}),
 ])
 @pytest.mark.parametrize("cls", [SNRAdamW, SNRMuon])
 def test_state_keys_and_shapes(cls, mode, keys):
@@ -89,11 +87,12 @@ def test_rotated_and_spectral_matrices_keep_the_full_buffer(cls):
 
 
 def test_invalid_gate_variance():
-    with pytest.raises(ValueError, match="gate_variance"):
-        SNRAdamW(_model().parameters(), gate_variance="diagonal")
+    for bad in ("diagonal", "row", "column"):
+        with pytest.raises(ValueError, match="gate_variance"):
+            SNRAdamW(_model().parameters(), gate_variance=bad)
 
 
-@pytest.mark.parametrize("mode", ["factored", "row", "column"])
+@pytest.mark.parametrize("mode", ["full", "factored"])
 def test_checkpoint_resume_matches_uninterrupted(mode):
     model = _model()
     opt = SNRMuon(model.parameters(), lr=1e-2, gate_variance=mode)
@@ -125,4 +124,3 @@ def test_factored_state_is_smaller():
         return sum(v.numel() for v in opt.state[model.weight].values() if isinstance(v, torch.Tensor) and v.ndim)
     assert size("full") == 3 * 64 * 32
     assert size("factored") == 2 * 64 * 32 + 64 + 32
-    assert size("column") == 2 * 64 * 32 + 64

@@ -151,6 +151,33 @@ parameters whose moments live in the coordinate basis: an entry for a 2-D parame
 
 The repository has no benchmark results for these two combinations yet.
 
+## Factored gate variance (`gate_variance`)
+
+Every gated parameter keeps three buffers of its own size: the first moment, the
+denominator's second moment and the gate's variance EMA `s`. That is 1.5 times AdamW's
+optimizer memory. `gate_variance="factored"` stores `s` for a matrix as two vectors instead,
+EMAs of the row and column means of the squared deviation, and rebuilds
+`s_ij = row_i * col_j / mean(row)` when the gate needs it. This is the rank-one
+reconstruction Adafactor uses for the second moment. An `m x n` matrix then keeps `m + n`
+values for the gate instead of `m * n`, which cuts the optimizer state by about a third
+(from 3.0x to about 2.05x the parameter bytes in the benchmark below).
+
+```python
+opt = SNRMuon(model.parameters(), lr=0.03, noise_scale="column", betas=(0.95, 0.99),
+              gate_variance="factored")
+```
+
+It applies to 2-D parameters whose moments are per coordinate: every matrix of
+`SNRAdamW`, `MARSSNRAdamW` and `SNRMuon`. Other parameters, and the matrices of
+`RotatedSNRAdamW` and `SpectralSNRMuon` (whose moments live in another basis), keep the
+full buffer. `inspect(p).s_hat` and `gate_for(p)` return the rebuilt full-size variance.
+
+In [`benchmark_factored_variance.py`](benchmarks.md#benchmark_factored_variancepy----factored-gate-variance)
+the factored state tied the full one on four of five stationary tasks (geometric mean
+1.008x for `SNRAdamW`, 0.996x for the best `SNRMuon` setting), but the one transformer task
+was 2-8% worse in every seed. The default stays `"full"`; use `"factored"` when optimizer
+memory is the constraint, and check it on your own model.
+
 ## Matrix-aware classes (experimental extensions)
 
 The four classes besides `SNRAdamW` extend SNR gating to matrix-aware update strategies for 2D weight parameters. Non-2D parameters (biases, norms, vectors) use the standard SNR-gated AdamW update in all of them. The optional stages (Grokfast, MARS, schedule-free, freezing, adaptive thresholds) are options of every class, not separate classes; see [Training options](training-options.md).

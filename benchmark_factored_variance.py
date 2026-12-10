@@ -1,17 +1,19 @@
 """
-A lighter gate variance state: factored, per-row or per-column.
+A lighter gate variance state: factored like Adafactor's second moment.
 
 Every gated parameter keeps three full-size buffers: the first moment, the denominator's
 second moment and the gate's variance EMA, 1.5 times AdamW's optimizer memory. The best
 ``SNRMuon`` setting already measures noise per column (NAMO-D), which suggests the gate
 may not need one variance per entry. This benchmark stores the gate variance of matrices
-whose moments are per coordinate in four ways (``gate_variance=``):
+whose moments are per coordinate in two ways (``gate_variance=``):
 
-  full      one value per entry (the current default)
+  full      one value per entry (the default)
   factored  EMAs of the row and column means of the squared deviation, rebuilt as their
             rank-one product (Adafactor's reconstruction of the second moment)
-  row       one value per row (output unit of a linear layer)
-  column    one value per column (input feature)
+
+The first run also tried one value per row and one per column (broadcast). Both were
+worse than "factored" on the stationary tasks (per column 1.06x full for SNRMuon), and
+were dropped.
 
 for ``SNRAdamW`` and ``SNRMuon(noise_scale="column", betas=(0.95, 0.99))`` on the tasks of
 ``benchmark_accumulation_variance.py`` (the five of ``benchmark_matrix_defaults.py`` plus
@@ -43,7 +45,7 @@ OPTIMIZERS = {
     "SNRAdamW": (SNRAdamW, {}),
     "SNRMuon column": (SNRMuon, dict(noise_scale="column", betas=(0.95, 0.99))),
 }
-MODES = ["full", "factored", "row", "column"]
+MODES = ["full", "factored"]
 LRS = [3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0]
 
 

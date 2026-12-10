@@ -98,11 +98,11 @@ class GatedOptimizer(Optimizer):
         betas: ``(beta1, beta2)`` for the first moment and the denominator.
         rho: EMA coefficient of the gate variance ``s``.
         gate_variance: How the gate variance EMA is stored for matrices whose moments are
-            per coordinate: ``"full"`` (default, one value per entry), ``"factored"``
-            (row and column means, rebuilt as their rank-one product, like Adafactor's
-            second moment), ``"row"`` or ``"column"`` (one value per row or column).
-            Other parameters, and matrices in a rotated or spectral basis, keep the full
-            buffer.
+            per coordinate: ``"full"`` (default, one value per entry) or ``"factored"``
+            (EMAs of the row and column means of the squared deviation, rebuilt as their
+            rank-one product like Adafactor's second moment: ``m + n`` values instead of
+            ``m * n``, about a third less optimizer memory). Other parameters, and matrices
+            in a rotated or spectral basis, keep the full buffer.
         grad_variance_smoothing: ``None`` (default) uses each ``step(grad_variances=...)``
             entry as given, for that step only. A number ``r`` in ``[0, 1)`` keeps a moving
             average ``r * avg + (1 - r) * entry`` of the entries per parameter (state key
