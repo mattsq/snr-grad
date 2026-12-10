@@ -33,7 +33,7 @@ All estimators return ``s`` on the *same scale as the optimizer's internal
 (:func:`snr_grad.per_sample_variance_term`). :func:`per_example_variance_from_batch_mean`
 converts back to the per-example scale.
 
-Limitations (see README for details):
+Limitations (see docs/variance-estimation.md for details):
 
 * Exact per-example gradients may not work cleanly with all modules or custom ops,
   and require a *deterministic* model (control dropout / RNG) for clean estimates.

@@ -1,0 +1,220 @@
+# Benchmarks
+
+Part of the [snr-grad documentation](../README.md#documentation).
+
+The repo includes benchmark scripts that can be run to reproduce all figures:
+
+```bash
+python benchmark.py           # SNRAdamW vs AdamW on sparse regression
+python benchmark_muon.py      # SNRMuon vs SNRAdamW vs AdamW (two-layer network)
+python benchmark_spectral.py  # RotatedSNRAdamW & SpectralSNRMuon vs baselines
+python benchmark_hard.py      # Low-rank matrix recovery stress test
+python benchmark_matrix_defaults.py    # Gate and beta2 defaults of the rotated and spectral classes (~20 min)
+python benchmark_mars_snr.py  # MARSSNRAdamW & MARS+Caution vs baselines
+python benchmark_adaptive_threshold.py  # Adaptive vs static gate under regime shifts
+python benchmark_stability_plrf.py      # Stability sensors on PLRF spikes (~50 min; --quick)
+python benchmark_stability_layers.py    # Curvature-proxy fidelity + simulator on an MLP
+python plot_whitening.py                # Figures for the centered-whitening ablations
+python benchmark_freeze.py              # Freeze vs baseline: memory, backward time, loss
+python benchmark_grokfast.py            # Grokfast with and without the SNR gate
+python benchmark_regimes.py             # Grokfast across dataset sizes and noise levels
+python benchmark_schedulefree.py        # Schedule-free SNRAdamW vs AdamW schedules
+python benchmark_dopr.py                # DoPr on a test-time-feedback task (--quick)
+python benchmark_dopr_existing.py       # DoPr on the sparse-regression task (--quick)
+```
+
+The centered-denominator studies (`benchmark_whitening.py`,
+`benchmark_whitening_geometry.py`) take a task argument; their commands are in
+[`benchmarks/whitening/README.md`](../benchmarks/whitening/README.md).
+
+Contents:
+
+- Core gate: [`benchmark.py`](#benchmarkpy----core-snr-gating-evaluation)
+- Optimizer classes: [`benchmark_muon.py`](#benchmark_muonpy----snrmuon-hybrid-evaluation), [`benchmark_spectral.py`](#benchmark_spectralpy----spectral--rotated-optimizer-evaluation), [`benchmark_hard.py`](#benchmark_hardpy----low-rank-matrix-recovery-stress-test), [`benchmark_matrix_defaults.py`](#benchmark_matrix_defaultspy----defaults-of-the-rotated-and-spectral-classes)
+- Training options: [`benchmark_mars_snr.py`](#benchmark_mars_snrpy----mars--cautious-snr-evaluation), [`benchmark_adaptive_threshold.py`](#benchmark_adaptive_thresholdpy----adaptive-vs-static-gate-under-regime-shifts), [`benchmark_freeze.py`](#benchmark_freezepy----freezing-low-snr-parameters), [`benchmark_grokfast.py` and `benchmark_regimes.py`](#benchmark_grokfastpy-and-benchmark_regimespy----grokfast-and-the-data-regime), [`benchmark_schedulefree.py`](#benchmark_schedulefreepy----schedule-free-snradamw)
+- Variance estimation: [`benchmark_variance_estimators.py`](#benchmark_variance_estimatorspy----variance-backend-comparison)
+- DoPr: [`benchmark_dopr.py` and `benchmark_dopr_existing.py`](#benchmark_doprpy-and-benchmark_dopr_existingpy----double-preconditioning)
+- Stability sensing: [`benchmark_stability_plrf.py` and `benchmark_stability_layers.py`](#benchmark_stability_plrfpy-and-benchmark_stability_layerspy----curvature-aware-stability-sensing)
+- Memory guard: studies E9 to E11 in [`studies/stability_study`](../studies/stability_study/README.md)
+
+## `benchmark.py` -- Core SNR gating evaluation
+
+Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise). Demonstrates that SNR gating suppresses updates to the 195 irrelevant features while allowing signal features through. Compares both `"snr"` and `"soft"` gate types.
+
+**Output:** `benchmarks/benchmark_main_*.png`, `benchmark_weights_*.png`, `benchmark_summary_*.png`
+
+## `benchmark_muon.py` -- SNRMuon hybrid evaluation
+
+Two-layer linear network so 2D weight matrices trigger Muon's Newton-Schulz orthogonalization path. Compares SNRMuon (gate after and before Newton-Schulz), SNRAdamW, and AdamW.
+
+**Output:** `benchmarks/benchmark_muon_*.png`
+
+## `benchmark_spectral.py` -- Spectral & rotated optimizer evaluation
+
+Same two-layer sparse regression task, comparing RotatedSNRAdamW, SpectralSNRMuon (diagonal/full coefficients, Adam-normalised or gate singular values), SNRAdamW, and AdamW. Includes a per-seed heatmap showing improvement ratios vs AdamW.
+
+**Output:** `benchmarks/benchmark_spectral_*.png`
+
+## `benchmark_hard.py` -- Low-rank matrix recovery stress test
+
+The most demanding benchmark. Recovers a rank-5 matrix in R^{100x100} from noisy observations with anisotropic input covariance (condition number 100). Tests both axis-aligned and randomly-rotated signal conditions to delineate when matrix-basis gating helps vs hurts.
+
+Metrics tracked: relative Frobenius error, left/right singular subspace alignment, effective (stable) rank, and singular value spectrum of the learned matrix.
+
+**Key finding:** RotatedSNRAdamW reduces Frobenius error by ~34% vs AdamW in the aligned+anisotropic regime, but per-coordinate methods are ~2x better when the signal is dense (rotated case). This clearly shows the matrix-basis methods are preconditioners for structured problems, not universal improvements.
+
+**Output:** `benchmarks/benchmark_hardrot_*.png`
+
+## `benchmark_matrix_defaults.py` -- Defaults of the rotated and spectral classes
+
+Runs `RotatedSNRAdamW` and `SpectralSNRMuon` with the gate set to `"soft"` or `"snr"` and beta2 set to 0.95 or 0.999, each at its best learning rate from a grid of eight (3e-4 to 1), on five tasks with five seeds: low-rank matrix recovery with a dense or an axis-aligned target, MLP regression on a noisy teacher, MLP classification with 20% flipped training labels, and a one-block transformer on a random bigram chain.
+
+| Setting | `RotatedSNRAdamW` score | `SpectralSNRMuon` score |
+|---|---|---|
+| `"soft"`, 0.95 (old default) | 1.42 | 1.04 |
+| `"soft"`, 0.999 | 1.46 | 1.04 |
+| `"snr"`, 0.95 (new default) | 1.06 | 1.04 |
+| `"snr"`, 0.999 (as `SNRAdamW`) | 1.08 | 1.07 |
+
+The score is the geometric mean over tasks of a setting's final error divided by the best setting's error on that task; 1.00 means best on every task. With `RotatedSNRAdamW` the `"snr"` gate wins four of the five tasks, by a factor of 3.2 on the language model; the `"soft"` gate wins only the axis-aligned low-rank task, and its best learning rates are 10 to 100 times larger. With `SpectralSNRMuon` the two gates tie overall: `"soft"` is better on the teacher regression and `"snr"` on the language model. Beta2 = 0.999 is no better than 0.95 for `RotatedSNRAdamW` and worse for `SpectralSNRMuon` on the language model. Both classes therefore default to `gate="snr"` and keep `betas=(0.9, 0.95)`. A learning rate tuned for `RotatedSNRAdamW` with the old `"soft"` default is likely too large for the new one.
+
+**Output:** `benchmarks/matrix_defaults.md` (per-task table) and `benchmarks/matrix_defaults_results.json` (every run, with its learning curve)
+
+## `benchmark_mars_snr.py` -- MARS & Cautious SNR evaluation
+
+Sparse linear regression (d=200, k=5 signal features, n=100 training samples, high noise) comparing MARSSNRAdamW (with and without Caution), SNRAdamW, and standard AdamW. Every arm uses the same learning rate (0.1) over five seeds; no rate is tuned per arm. Mean final test MSE, against an irreducible 9: AdamW 45.5, SNRAdamW 32.3, MARSSNRAdamW 30.8, and MARSSNRAdamW with Caution 28.5. Caution gave the lowest test MSE on all five seeds. An earlier version multiplied the stored momentum by the caution mask instead of masking the update; that version gave 34.6, worse than MARSSNRAdamW without Caution.
+
+**Output:** `benchmarks/benchmark_mars_curves.png`, `benchmarks/benchmark_mars_weights.png`, `benchmarks/benchmark_mars_summary.png`
+
+## `benchmark_variance_estimators.py` -- Variance-backend comparison
+
+Compares how `grad_variances` is supplied to the SNRAdamW gate -- EMA-only (baseline), exact per-sample variance every step, exact every 10 steps, the cheap microbatch (split-batch) estimator at K=2/K=4, and an adaptive `triggered` controller -- across **three regimes**, reporting test loss, probe budget, and ground-truth gate quality (signal-vs-noise separation and AUC, since the true signal coordinates are known). Run `python benchmark_variance_estimators.py` for all three, or `--task {stationary,drift,switch,all}`.
+
+The internal EMA estimates variance *over time* via `s_t = rho*s_{t-1} + (1-rho)*(g_t - m_{t-1})^2`. This equals the within-batch sampling variance only when the gradient distribution is **stationary**. Its blind spot is non-stationarity: on a coordinate whose true gradient is large and *changing*, `(g_t - m_{t-1})^2` is inflated by the drift, so the EMA over-estimates variance there and the gate wrongly suppresses it. Exact and microbatch estimators measure variance *within the current batch* and are immune to this. So the real question is not "is exact better than the EMA?" but **"when is the EMA stale?"** -- exact/microbatch variance acts as a regime-change detector and short-horizon correction.
+
+**When is the EMA stale? A staleness detector.** Probing exact variance periodically and comparing it to the internal EMA gives two cheap signals: the log-variance gap `|log s_exact - log s_ema|` and the gate impact `|q_exact - q_ema|`. They stay low when the EMA is well-calibrated and spike when it goes stale. Across regimes: the signal is highest under continuous **drift** (the EMA is perpetually behind), spikes at an abrupt **task switch**, and -- tellingly -- is also elevated during *early* "stationary" training, when feature learning makes gradients genuinely non-stationary, before settling.
+
+![Staleness detector across regimes](../benchmarks/benchmark_variance_staleness.png)
+
+**Stationary target (control):** the EMA is already well-calibrated, so exact-every-step tracks it closely and the high-variance microbatch estimators slightly *hurt* (they add noise where none is needed). EMA-only is the right default here.
+
+![Variance backends, stationary regime: test loss](../benchmarks/benchmark_variance_stationary_curves.png)
+
+**Non-stationary (drifting) target:** the signal coordinates oscillate, so their gradient is persistently large and time-varying. Here the EMA over-estimates signal-coordinate variance by roughly **10x** (`s_ema/s_exact` median ≈ 10) and throttles the signal (it applies a mean gate of ~0.14 to signal coords, vs ~0.28-0.50 for the within-batch estimators). The within-batch estimators recover a large chunk of that: **exact/step ≈ 17% lower tracking error than EMA-only, microbatch K=4 ≈ 14%, and even the cheap K=2 ≈ 5%**, with higher signal-vs-noise AUC. Note that exact-every-10 barely helps under *fast* drift -- a hybrid cadence must be tightened when the target moves quickly.
+
+![Variance backends, drift regime: test loss relative to EMA](../benchmarks/benchmark_variance_drift_curves.png)
+
+**Abrupt task switch:** the target's signal support is swapped at step 300 (a clean single regime-change event, standing in for curriculum boundaries, schedule changes, RL target syncs, or unfreezing). The EMA's variance state is calibrated to the old task and lags through the transition; the within-batch estimators recover faster (exact/step ≈ 24% lower tracking error, microbatch K=4 ≈ 16%).
+
+![Variance backends, switch regime: test loss relative to EMA](../benchmarks/benchmark_variance_switch_curves.png)
+
+**Adaptive `triggered` controller.** Rather than always probing, run EMA by default, probe exact every 20 steps, and -- when the gate divergence `|q_exact - q_ema|` *spikes* above its running baseline -- switch to exact variance for a short correction window. This recovers most of exact's regime-change benefit at a fraction of the probe budget: on the switch it gets **≈ 13% (vs exact's 24%) using ~390 probes instead of 600**, and on stationary it defers to the EMA and probes little (so it stays much closer to EMA than always-on exact does). The summary's third panel reports probes-per-run as the cost axis.
+
+![Variance backends, switch regime: gate quality and cost](../benchmarks/benchmark_variance_switch_summary.png)
+
+**Takeaway:** the EMA is a good, cheap default on stationary problems; an exact or microbatch within-batch estimate earns its cost precisely when the gradient distribution is non-stationary (drifting targets, abrupt switches, fast curriculum/schedule changes, strong transients) -- and a staleness-triggered controller can spend that cost only when it pays off. The cleaner research framing is **adaptive variance freshness**, not "better variance estimation."
+
+**Output:** `benchmarks/benchmark_variance_{stationary,drift,switch}_{curves,summary}.png`, `benchmark_variance_staleness.png`
+
+## `benchmark_adaptive_threshold.py` -- Adaptive vs static gate under regime shifts
+
+A sparse linear regression (`d=200`, `k=5` true signal coordinates → 2.5% active fraction) on a deliberately **nonstationary** schedule: the noise level jumps at step 1000 and the signal support moves at step 2000. Because the true signal coordinates are known, the benchmark measures what mean gate alone cannot disambiguate -- not just binary active fraction, but **update-mass allocation**: the cumulative signal/noise update-mass ratio, precision@k (are the top-k `r=m²/s` coordinates the true signal?), and the distribution of `r` for signal vs noise coordinates.
+
+**Key findings.**
+
+1. *A quota is the wrong objective.* A plain `target_active_fraction` forces a fixed fraction active even when no coordinate deserves it. Excess test loss improves monotonically as the quota approaches the true 2.5% sparsity (and as `active_gate_threshold` drops), but the best quota only *matches* static SNR — it never beats it.
+2. *Adaptive conservatism beats static.* Adding an absolute SNR floor (`min_snr_threshold`) turns the target into a cap: the controller stays maximally conservative when nothing clears the floor. This is the first adaptive config to beat static SNR's excess test loss, and the floor sweep shows a clear sweet spot (around `min_snr_threshold ≈ 1–2`). It also allocates relatively more update mass to signal coordinates than any quota config.
+3. *Shocks should be conditional.* `shock_then_sparsify` opens its budget only when the top coordinates separate from the bulk, otherwise it just recalibrates faster — so it does not admit noise when a shift brings none.
+
+The takeaway: tie the target to expected signal density, prefer a **cap + SNR floor** over a quota, and respond to regime shifts by recalibrating rather than automatically opening the gate.
+
+![Adaptive vs static gate: allocation diagnostics](../benchmarks/benchmark_adaptive_threshold.png)
+
+![Distribution of r by signal vs noise](../benchmarks/benchmark_adaptive_threshold_rdist.png)
+
+![Sparsity and SNR-floor sweeps](../benchmarks/benchmark_adaptive_threshold_sweep.png)
+
+**Output:** `benchmarks/benchmark_adaptive_threshold.png`, `benchmarks/benchmark_adaptive_threshold_rdist.png`, `benchmarks/benchmark_adaptive_threshold_sweep.png`
+
+## `benchmark_freeze.py` -- Freezing low-SNR parameters
+
+Runs each SNR-gated optimizer with `freeze=None` and with `freeze=FreezeConfig(...)` on an
+overparameterized MLP that regresses onto a small, noisy, sparse target. Most of the network
+is excess capacity, so its gates should collapse towards 0 and the freeze arm can disable
+backward for those subgraphs. It reports peak memory, total backward time, final test loss
+and the frozen fraction over time. See [Freezing](training-options.md#freezing-low-snr-parameters-to-save-backward-compute).
+
+**Output:** `benchmarks/freeze_memory_time.png`
+
+## `benchmark_grokfast.py` and `benchmark_regimes.py` -- Grokfast and the data regime
+
+`benchmark_grokfast.py` compares AdamW, SNRAdamW, Grokfast alone and Grokfast with the SNR
+gate on the sparse regression task of `benchmark.py` (d=200, k=5, n=100, high label noise).
+`benchmark_regimes.py` sweeps the training set size from underdetermined to overdetermined
+at low and high noise. Together they back the
+[guidance on when to use Grokfast](training-options.md#important-guidance-the-underdetermined-vs-overdetermined-trade-off).
+
+**Output:** `benchmarks/benchmark_grokfast_{curves,summary}.png`, `benchmarks/benchmark_regimes_comparison.png`
+
+## `benchmark_schedulefree.py` -- Schedule-free SNRAdamW
+
+Compares schedule-free SNRAdamW (`schedule_free=ScheduleFreeConfig()`) with AdamW at a flat
+learning rate, AdamW with a cosine schedule, and SNRAdamW, on a deep ResNet-MLP that learns
+nested concentric hyper-spherical shells. See
+[ScheduleFree](training-options.md#schedulefree----iterate-averaging-without-lr-schedules).
+
+**Output:** `benchmarks/benchmark_sf_{curves,summary}.png`
+
+## `benchmark_dopr.py` and `benchmark_dopr_existing.py` -- Double preconditioning
+
+`benchmark_dopr.py` reproduces the DoPr paper's behavior-cloning example in a linear
+dynamical system and tracks validation loss, feature-subspace distance and rollout cost.
+`benchmark_dopr_existing.py` runs DoPr on the sparse regression task of `benchmark.py`, which
+it was not designed for, and finds that it slightly worsens both base optimizers. Both are
+discussed in [DoPr](dopr.md).
+
+**Output:** `benchmarks/dopr_ttf.png`, `benchmarks/dopr_ttf_rollout_bar.png`, `benchmarks/dopr_existing_{curves,summary}.png`
+
+## `benchmark_stability_plrf.py` and `benchmark_stability_layers.py` -- Curvature-aware stability sensing
+
+Stages 0-3 of the [stability proposal](proposals/curvature-aware-stability-control.md).
+The PLRF benchmark samples power-law random features exactly in feature space (D=256,
+V=4096, B=8; `--paper` gives D=1024, V=20000). This makes the population loss, the
+Hessian and the per-example gradient covariance exact ground truth. Held-out results from
+the default run (`benchmarks/stability_plrf_results.json`: 480 checkpoints, 240 of them
+held out, 16 real continuations each):
+
+- **Stage 0 replicates.** With the diffuse spectrum (`alpha_spectrum=0.3`, participation
+  ratio of H = 203), SGD and AdamW are smooth at every learning rate up to 0.95x the
+  measured edge. With concentrated spectra (`alpha >= 0.5`; participation ratio 41 down
+  to 3), runs show intermittent excursions without sustained divergence, even at 0.3x the
+  edge for `alpha >= 0.7`.
+- **Plain GNS points the wrong way.** Euclidean and optimizer-aware GNS are *negatively*
+  rank-correlated with excursion severity (Spearman -0.78 / -0.81, pooled).
+- **The single-step curvature-weighted sensors do not beat a sharpness baseline.**
+  `noise_penalty / excess_loss` reaches Spearman 0.87 (SGD) and 0.98 (AdamW), but
+  `lr * lambda_max(P H)` is as good or better (0.995 / 0.993; mean within-stratum 0.83
+  vs 0.77). Optimizer awareness helps for AdamW: the noise penalty with `P` scores 0.70,
+  against 0.30 with raw gradients.
+- **The multi-step simulator ranks best overall.** It scores 0.975 pooled with exact
+  noise and 0.935 with probe-fitted noise, and 0.97 for `SNRAdamW`, where sharpness
+  scores 0.82. On matched-GNS pairs with different spectra, it orders 92% of pairs
+  correctly, against 85% for sharpness and 58% for GNS.
+- **Probe quality.** `R` from K=32 microbatches has a median relative error of 13%. Its
+  jackknife +/-2 SE interval covers the truth in only 84% of checkpoints, so the SE is
+  somewhat optimistic. The concentration estimate abstained (`rank_not_resolved`) at 25%
+  of checkpoints.
+
+In the MLP benchmark (`benchmarks/stability_layers_results.json`), the GGN matches the
+finite-difference held-out curvature along probe update directions (Spearman 0.996,
+median log10 ratio -0.002). The activation proxy is noticeably cruder (0.86, -0.18). The
+GGN simulator ranks real continuation severity well (Spearman 0.96, n=46), but here it
+costs about 4x a *real* continuation, because the network is tiny. The activation-proxy
+simulator does not rank severity at all (-0.26).
+
+Caveats: checkpoints from the same configuration are not independent, and each
+configuration has only two held-out seeds. Per the proposal's go/no-go rules, no
+controller is built: the cheap one-step sensors add no value over sharpness, and the
+simulator's advantage has not yet been shown at a cost below that of real continuations.
+
+**Output:** `benchmarks/stability_plrf_{curves,regimes,sensors}.png`, `benchmarks/stability_layers.png`, `*_results.json`
