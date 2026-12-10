@@ -74,7 +74,8 @@ class TestConstruction:
     def test_default_construction(self, cls):
         model = nn.Linear(5, 1)
         opt = cls(model.parameters())
-        assert opt.defaults["schedule_free"] == dict(beta=0.9, warmup_steps=0, lr_power=2.0, r=0.0)
+        assert opt.defaults["schedule_free"] == dict(
+            beta=0.9, warmup_steps=0, lr_power=2.0, r=0.0, weight_decay_at="z")
         assert opt.param_groups[0]["train_mode"] is True
 
     @pytest.mark.parametrize("cls", ALL_SF_CLASSES)
@@ -381,3 +382,76 @@ class TestStateDict:
         opt2 = SNRScheduleFreeAdamW(model2.parameters(), lr=1e-3)
         opt2.load_state_dict(sd)
         assert opt2.param_groups[0]["train_mode"] is False
+
+
+# ---------------------------------------------------------------------------
+# Where weight decay is evaluated (weight_decay_at)
+# ---------------------------------------------------------------------------
+
+class TestWeightDecayAt:
+    def test_invalid_value_raises(self):
+        with pytest.raises(ValueError, match="weight_decay_at"):
+            ScheduleFreeConfig(weight_decay_at="x")
+
+    @pytest.mark.parametrize("cls", [SNRAdamW, SNRMuon])
+    def test_zero_gradient_decays_z_geometrically(self, cls):
+        torch.manual_seed(0)
+        p = nn.Parameter(torch.randn(4, 6))
+        z0 = p.detach().clone()
+        lr, wd, n = 0.1, 0.5, 5
+        opt = cls([p], lr=lr, weight_decay=wd,
+                  schedule_free=ScheduleFreeConfig(weight_decay_at="z"))
+        for _ in range(n):
+            p.grad = torch.zeros_like(p)
+            opt.step()
+        z = opt.state[p]["z"]
+        torch.testing.assert_close(z, z0 * (1 - lr * wd) ** n)
+
+    def test_y_and_z_differ_after_a_few_steps(self):
+        results = {}
+        for where in ("y", "z"):
+            torch.manual_seed(0)
+            p = nn.Parameter(torch.randn(4, 6))
+            opt = SNRAdamW([p], lr=0.1, weight_decay=0.5,
+                           schedule_free=ScheduleFreeConfig(weight_decay_at=where))
+            for _ in range(4):
+                p.grad = torch.zeros_like(p)
+                opt.step()
+            results[where] = opt.state[p]["z"].clone()
+        assert not torch.allclose(results["y"], results["z"])
+
+    def test_default_matches_explicit_z(self):
+        model_a, x, y = _make_2d(seed=1)
+        model_b = copy.deepcopy(model_a)
+        opt_a = SNRAdamW(model_a.parameters(), lr=1e-2, weight_decay=0.1,
+                         schedule_free=ScheduleFreeConfig())
+        opt_b = SNRAdamW(model_b.parameters(), lr=1e-2, weight_decay=0.1,
+                         schedule_free=ScheduleFreeConfig(weight_decay_at="z"))
+        for _ in range(5):
+            _train_step_2d(model_a, x, y, opt_a)
+            _train_step_2d(model_b, x, y, opt_b)
+        for a, b in zip(model_a.parameters(), model_b.parameters()):
+            torch.testing.assert_close(a, b)
+
+    def test_state_dict_roundtrip_keeps_setting(self):
+        model, x, y = _make_2d()
+        opt = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
+                       schedule_free=ScheduleFreeConfig(weight_decay_at="y"))
+        _train_step_2d(model, x, y, opt)
+        opt2 = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
+                        schedule_free=ScheduleFreeConfig())
+        opt2.load_state_dict(opt.state_dict())
+        assert opt2.param_groups[0]["schedule_free"]["weight_decay_at"] == "y"
+
+    def test_old_checkpoint_without_setting_keeps_decay_at_y(self):
+        model, x, y = _make_2d()
+        opt = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
+                       schedule_free=ScheduleFreeConfig())
+        _train_step_2d(model, x, y, opt)
+        sd = copy.deepcopy(opt.state_dict())
+        for group in sd["param_groups"]:
+            del group["schedule_free"]["weight_decay_at"]
+        opt2 = SNRAdamW(model.parameters(), lr=1e-2, weight_decay=0.1,
+                        schedule_free=ScheduleFreeConfig())
+        opt2.load_state_dict(sd)
+        assert opt2.param_groups[0]["schedule_free"]["weight_decay_at"] == "y"

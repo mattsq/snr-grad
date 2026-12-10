@@ -343,7 +343,10 @@ class GatedOptimizer(Optimizer):
 
         lr, wd = group["lr"], group["weight_decay"]
         if sf is not None:
-            schedule_free_update_(p, state["z"], update if wd == 0 else update + wd * p.data, sf_lr, sf_c, sf.beta)
+            z = state["z"]
+            if wd != 0:
+                update = update + wd * (z if sf.weight_decay_at == "z" else p.data)
+            schedule_free_update_(p, z, update, sf_lr, sf_c, sf.beta)
         else:
             if wd != 0:
                 p.add_(p, alpha=-lr * wd)
@@ -440,6 +443,11 @@ class GatedOptimizer(Optimizer):
         are restored.
         """
         super().load_state_dict(state_dict)
+        for group in self.param_groups:
+            # Checkpoints saved before weight_decay_at existed decayed at y; keep them so.
+            sf = group.get("schedule_free")
+            if sf is not None and "weight_decay_at" not in sf:
+                group["schedule_free"] = {**sf, "weight_decay_at": "y"}
         for group, saved in zip(self.param_groups, state_dict["param_groups"]):
             for p, key in zip(group["params"], saved["params"]):
                 st = self.state.get(p)
